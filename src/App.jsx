@@ -2325,7 +2325,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
                       </div>
                       <span style={{fontFamily:FF,fontSize:12,color:C.mushroom600,fontWeight:500}}>{p.builder||"Unknown"}</span>
                     </div>
-                    {(authUser?.email===p.builderEmail||authUser?.isAdmin)&&(
+                    {(authUser?.email===p.builderEmail||authUser?.isAdmin||(p.collaboratorEmails||[]).includes(authUser?.email))&&(
                       <button onClick={e=>{e.stopPropagation();onViewDetail&&onViewDetail(p);}} title="Edit your project"
                         style={{background:C.kangkong50,border:"1px solid "+C.kangkong200,cursor:"pointer",padding:"4px 7px",borderRadius:DS.radius.sm,display:"flex",alignItems:"center",color:C.kangkong600,transition:"all 0.15s",flexShrink:0}}
                         onMouseOver={e=>{e.currentTarget.style.background=C.kangkong100;e.currentTarget.style.borderColor=C.kangkong400;}}
@@ -2996,8 +2996,8 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
                         {/* Seedling submission status — "needed" chips only visible to builder/admin */}
                         {stage==="seedling"&&(
                           <div style={{display:"flex",gap:4,marginBottom:8,flexWrap:"wrap"}}>
-                            {(authUser?.email===p.builderEmail||authUser?.isAdmin)&&!p.prototypeLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mushroom400,border:"1px solid "+C.mushroom300,borderRadius:DS.radius.full,padding:"1px 7px"}}>Prototype needed</span>}
-                            {(authUser?.email===p.builderEmail||authUser?.isAdmin)&&!p.deckLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mushroom400,border:"1px solid "+C.mushroom300,borderRadius:DS.radius.full,padding:"1px 7px"}}>Deck needed</span>}
+                            {(authUser?.email===p.builderEmail||authUser?.isAdmin||(p.collaboratorEmails||[]).includes(authUser?.email))&&!p.prototypeLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mushroom400,border:"1px solid "+C.mushroom300,borderRadius:DS.radius.full,padding:"1px 7px"}}>Prototype needed</span>}
+                            {(authUser?.email===p.builderEmail||authUser?.isAdmin||(p.collaboratorEmails||[]).includes(authUser?.email))&&!p.deckLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mushroom400,border:"1px solid "+C.mushroom300,borderRadius:DS.radius.full,padding:"1px 7px"}}>Deck needed</span>}
                             {p.prototypeLink&&p.deckLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mango600,fontWeight:600,border:"1px solid "+C.mango300,background:C.mango50,borderRadius:DS.radius.full,padding:"1px 7px"}}>Ready for Nursery →</span>}
                           </div>
                         )}
@@ -3620,7 +3620,7 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
             <TierBadge tier={project.tier}/>
           </div>
           <div style={{display:"flex",gap:6,alignItems:"center"}}>
-            {(authUser?.email===project.builderEmail||authUser?.isAdmin)&&(
+            {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email))&&(
               <button onClick={()=>onViewDetail&&onViewDetail(project)} title="Edit project"
                 style={{display:"flex",alignItems:"center",background:C.kangkong50,border:"1px solid "+C.kangkong300,color:C.kangkong700,cursor:"pointer",padding:"5px 8px",borderRadius:DS.radius.sm,transition:"all 0.15s"}}
                 onMouseOver={e=>{e.currentTarget.style.background=C.kangkong100;e.currentTarget.style.borderColor=C.kangkong500;}}
@@ -3830,8 +3830,8 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
                 Under review by the Release Manager (Belle Asis / Diane Litan). You'll be notified once a decision is made.
               </div>
             )}
-            {/* Withdraw button — builder or Admin */}
-            {(authUser?.email===project.builderEmail||authUser?.isAdmin)&&(
+            {/* Withdraw button — builder, collaborator, or Admin */}
+            {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email))&&(
               <button onClick={()=>onWithdrawFromNursery?.(project.id)} style={{
                 width:"100%",padding:"7px",marginTop:10,
                 background:"transparent",border:"1px solid "+C.mushroom300,
@@ -3853,7 +3853,7 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
               compact={true}
             />
             {/* Stage advance button — only when gate is clear and user can edit */}
-            {(authUser?.email===project.builderEmail||authUser?.isAdmin) && (() => {
+            {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email)) && (() => {
               const gate = getStageGate(project);
               if (authUser?.isAdmin || !gate.blocked) {
                 const stagesArr = ["seedling","nursery","sprout","bloom","thriving"];
@@ -4334,7 +4334,7 @@ const ProjectDetailPage = ({
     || cHasSensitiveData !== (project.hasSensitiveData ?? null)
     || cStoresInputs !== (project.storesUserInputs ?? null);
 
-  const canEdit = !!(authUser && (authUser.email === project.builderEmail || authUser.isAdmin)
+  const canEdit = !!(authUser && (authUser.email === project.builderEmail || authUser.isAdmin || (project.collaboratorEmails||[]).includes(authUser.email))
     && !(project.reviewStatus === "pending" && !authUser.isAdmin));
 
   const saveErrors = [
@@ -5459,7 +5459,7 @@ const ProjectDetailPage = ({
                 Awaiting approver sign-off{project.approvalRequestedAt?` — submitted ${new Date(project.approvalRequestedAt).toLocaleDateString("en-PH",{month:"short",day:"numeric",year:"numeric"})}`:""}
               </div>
               {project.approverName&&<div style={{fontFamily:FF,fontSize:12,color:C.mushroom500,marginTop:2}}>Reviewer: {project.approverName}</div>}
-              {(authUser?.email===project.builderEmail||authUser?.isAdmin)&&(
+              {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email))&&(
                 <button onClick={()=>onWithdrawFromNursery?.(project.id)} style={{width:"100%",padding:"8px",marginTop:14,background:"transparent",border:"1px solid "+C.mushroom300,borderRadius:DS.radius.md,fontFamily:FF,fontSize:12,color:C.mushroom500,cursor:"pointer",transition:"all 0.15s"}}>Withdraw from Review</button>
               )}
             </div>
@@ -5476,7 +5476,7 @@ const ProjectDetailPage = ({
                 compact={false}
               />
               {/* Stage advance button — only when gate cleared */}
-              {(authUser?.email===project.builderEmail||authUser?.isAdmin)&&(()=>{
+              {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email))&&(()=>{
                 const gate = getStageGate(project);
                 if (authUser?.isAdmin||!gate.blocked) {
                   const stagesArr=["seedling","nursery","sprout","bloom","thriving"];
@@ -10181,7 +10181,7 @@ export default function SproutAIGarden() {
   };
 
   const handleUpdateProject = async (updated) => {
-    if (!authUser || (authUser.email !== updated.builderEmail && !authUser.isAdmin)) return { ok: false };
+    if (!authUser || (authUser.email !== updated.builderEmail && !authUser.isAdmin && !(updated.collaboratorEmails||[]).includes(authUser.email))) return { ok: false };
     const row = fromProject(updated);
     delete row.country; // country is immutable — never send in UPDATE
     const { error } = await supabase.from("projects").update(row).eq("id", updated.id);
@@ -10193,7 +10193,7 @@ export default function SproutAIGarden() {
   const handleSaveClassification = async (projectId, {hasBackend, targetUsers, tier, githubRepo, hosting, requiresAuth, authType, hasDatabase, database, connectsSproutDb, sproutDbDetails, dataSensitivity, sendsToExternalAI, hasSensitiveData}) => {
     const project = projects.find(p => p.id === projectId);
     if (!project) return;
-    if (!authUser || (authUser.email !== project.builderEmail && !authUser.isAdmin)) return;
+    if (!authUser || (authUser.email !== project.builderEmail && !authUser.isAdmin && !(project.collaboratorEmails||[]).includes(authUser.email))) return;
     const now = new Date().toISOString();
     const { error } = await supabase.from("projects").update({
       has_backend: hasBackend, target_users: targetUsers, tier, last_updated: now,
