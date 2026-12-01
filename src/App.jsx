@@ -205,6 +205,33 @@ const STAGE_COLORS = {
   thriving: {bg:C.blueberry100,    text:C.blueberry500,     border:C.blueberry400,   dot:C.blueberry500},
 };
 
+// Comments (stored in projects.notes) may be legacy plain strings or JSON-encoded
+// { text, author, authorEmail, at } records. parseNote normalises either shape.
+function parseNote(n) {
+  if (n && typeof n === "object")
+    return { text: n.text || "", author: n.author || "", authorEmail: n.authorEmail || "", at: n.at || "" };
+  if (typeof n === "string") {
+    const s = n.trim();
+    if (s.startsWith("{")) {
+      try {
+        const o = JSON.parse(s);
+        if (o && typeof o === "object" && typeof o.text === "string")
+          return { text: o.text, author: o.author || "", authorEmail: o.authorEmail || "", at: o.at || "" };
+      } catch { /* legacy plain string that merely starts with { */ }
+    }
+    return { text: n, author: "", authorEmail: "", at: "" };
+  }
+  return { text: String(n ?? ""), author: "", authorEmail: "", at: "" };
+}
+
+// "Dec 1, 2026, 3:14 PM"-style stamp for a comment timestamp.
+function noteStamp(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 const TECH_FAQ = [
   {
     q: "Source code",
@@ -3946,16 +3973,19 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
 
         <div>
           <div style={{fontFamily:FF,fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,color:C.mushroom500,marginBottom:8,display:"flex",alignItems:"center",gap:5}}>
-            <IcoNote size={13} color={C.mushroom400}/> Notes
+            <IcoNote size={13} color={C.mushroom400}/> Comments
           </div>
-          {(project.notes||[]).length===0&&<div style={{fontFamily:FF,fontSize:12,color:C.mushroom400,fontStyle:"italic",marginBottom:8}}>No notes yet</div>}
-          {(project.notes||[]).map((n,i)=>(
-            <div key={i} style={{background:C.kangkong50,border:"1px solid "+C.kangkong100,borderRadius:DS.radius.md,padding:"7px 10px",marginBottom:6,fontFamily:FF,fontSize:12,color:C.mushroom700,lineHeight:1.4,borderLeft:"3px solid "+C.kangkong400}}>{n}</div>
-          ))}
+          {(project.notes||[]).length===0&&<div style={{fontFamily:FF,fontSize:12,color:C.mushroom400,fontStyle:"italic",marginBottom:8}}>No comments yet</div>}
+          {(project.notes||[]).map((n,i)=>{const c=parseNote(n);return(
+            <div key={i} style={{background:C.kangkong50,border:"1px solid "+C.kangkong100,borderRadius:DS.radius.md,padding:"7px 10px",marginBottom:6,fontFamily:FF,fontSize:12,color:C.mushroom700,lineHeight:1.4,borderLeft:"3px solid "+C.kangkong400}}>
+              <div>{c.text}</div>
+              {(c.author||c.at)&&<div style={{marginTop:4,fontFamily:FF,fontSize:10,color:C.mushroom400}}>{c.author}{c.author&&c.at?" · ":""}{noteStamp(c.at)}</div>}
+            </div>
+          );})}
           <div style={{display:"flex",gap:6,marginTop:6}}>
             <input value={noteText} onChange={e=>setNoteText(e.target.value)}
               onKeyDown={e=>{if(e.key==="Enter"){onNote(project.id,noteText);setNoteText("");}}}
-              placeholder="Add a note..."
+              placeholder="Add a comment..."
               style={{flex:1,padding:"7px 10px",borderRadius:DS.radius.md,border:"1.5px solid "+C.mushroom300,fontFamily:FF,fontSize:12,color:C.mushroom800,background:C.mushroom50,outline:"none",transition:"border-color 0.15s"}}
               onFocus={e=>e.target.style.borderColor=C.kangkong500}
               onBlur={e=>e.target.style.borderColor=C.mushroom300}
@@ -5223,18 +5253,21 @@ const ProjectDetailPage = ({
 
                       <div style={{background:C.white,border:"1px solid "+C.mushroom200,borderRadius:DS.radius.xl,padding:"20px 22px",boxShadow:DS.shadow.sm}}>
                         <div style={{marginBottom:16}}>
-                          <div style={{fontFamily:FF,fontSize:14,fontWeight:600,color:C.mushroom900,marginBottom:3}}>Impact &amp; notes</div>
+                          <div style={{fontFamily:FF,fontSize:14,fontWeight:600,color:C.mushroom900,marginBottom:3}}>Impact &amp; comments</div>
                           <div style={{fontFamily:FF,fontSize:12,color:C.mushroom500,lineHeight:1.6}}>How has this project made things better?</div>
                         </div>
                         <div style={{fontFamily:FF,fontSize:13,color:C.mushroom400,lineHeight:1.6}}>
-                          Use the Notes &amp; Milestones panel on the right to record impact metrics, milestones, and updates.
+                          Use the Comments &amp; Milestones panel on the right to record impact metrics, milestones, and updates.
                         </div>
                         {project.notes?.length>0&&(
                           <div style={{marginTop:16}}>
-                            <div style={{fontFamily:FF,fontSize:11,fontWeight:600,color:C.mushroom600,textTransform:"uppercase",letterSpacing:0.5,marginBottom:8}}>Recent notes</div>
-                            {project.notes.slice(-3).reverse().map((n,i)=>(
-                              <div key={i} style={{padding:"8px 12px",background:C.mushroom50,borderRadius:DS.radius.md,marginBottom:8,fontFamily:FF,fontSize:12,color:C.mushroom700,lineHeight:1.5}}>{typeof n==="string"?n:n.text||""}</div>
-                            ))}
+                            <div style={{fontFamily:FF,fontSize:11,fontWeight:600,color:C.mushroom600,textTransform:"uppercase",letterSpacing:0.5,marginBottom:8}}>Recent comments</div>
+                            {project.notes.slice(-3).reverse().map((n,i)=>{const c=parseNote(n);return(
+                              <div key={i} style={{padding:"8px 12px",background:C.mushroom50,borderRadius:DS.radius.md,marginBottom:8,fontFamily:FF,fontSize:12,color:C.mushroom700,lineHeight:1.5}}>
+                                <div>{c.text}</div>
+                                {(c.author||c.at)&&<div style={{marginTop:3,fontFamily:FF,fontSize:10,color:C.mushroom400}}>{c.author}{c.author&&c.at?" · ":""}{noteStamp(c.at)}</div>}
+                              </div>
+                            );})}
                           </div>
                         )}
                       </div>
@@ -5558,16 +5591,19 @@ const ProjectDetailPage = ({
           {/* Notes */}
           <div>
             <div style={{fontFamily:FF,fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,color:C.mushroom500,marginBottom:10,display:"flex",alignItems:"center",gap:6}}>
-              <IcoNote size={14} color={C.mushroom400}/> Notes
+              <IcoNote size={14} color={C.mushroom400}/> Comments
             </div>
-            {(project.notes||[]).length===0&&<div style={{fontFamily:FF,fontSize:13,color:C.mushroom400,fontStyle:"italic",marginBottom:10}}>No notes yet</div>}
-            {(project.notes||[]).map((n,i)=>(
-              <div key={i} style={{background:C.kangkong50,border:"1px solid "+C.kangkong100,borderRadius:DS.radius.md,padding:"9px 14px",marginBottom:8,fontFamily:FF,fontSize:13,color:C.mushroom700,lineHeight:1.5,borderLeft:"3px solid "+C.kangkong400}}>{n}</div>
-            ))}
+            {(project.notes||[]).length===0&&<div style={{fontFamily:FF,fontSize:13,color:C.mushroom400,fontStyle:"italic",marginBottom:10}}>No comments yet</div>}
+            {(project.notes||[]).map((n,i)=>{const c=parseNote(n);return(
+              <div key={i} style={{background:C.kangkong50,border:"1px solid "+C.kangkong100,borderRadius:DS.radius.md,padding:"9px 14px",marginBottom:8,fontFamily:FF,fontSize:13,color:C.mushroom700,lineHeight:1.5,borderLeft:"3px solid "+C.kangkong400}}>
+                <div>{c.text}</div>
+                {(c.author||c.at)&&<div style={{marginTop:5,fontFamily:FF,fontSize:11,color:C.mushroom400}}>{c.author}{c.author&&c.at?" · ":""}{noteStamp(c.at)}</div>}
+              </div>
+            );})}
             <div style={{display:"flex",gap:8,marginTop:8}}>
               <input value={noteText} onChange={e=>setNoteText(e.target.value)}
                 onKeyDown={e=>{if(e.key==="Enter"&&noteText.trim()){onNote(project.id,noteText);setNoteText("");}}}
-                placeholder="Add a note..."
+                placeholder="Add a comment..."
                 style={{flex:1,padding:"9px 12px",borderRadius:DS.radius.md,border:"1.5px solid "+C.mushroom300,fontFamily:FF,fontSize:13,color:C.mushroom800,background:C.white,outline:"none",transition:"border-color 0.15s"}}
                 onFocus={e=>e.target.style.borderColor=C.kangkong500}
                 onBlur={e=>e.target.style.borderColor=C.mushroom300}
@@ -10073,7 +10109,13 @@ export default function SproutAIGarden() {
     if (!text.trim()) return;
     const updated = projects.find(p => p.id === id);
     if (!updated) return;
-    const newNotes = [...(updated.notes || []), text.trim()];
+    const entry = JSON.stringify({
+      text:        text.trim(),
+      author:      authUser.displayName || authUser.email,
+      authorEmail: authUser.email,
+      at:          new Date().toISOString(),
+    });
+    const newNotes = [...(updated.notes || []), entry];
     setProjects(prev => prev.map(p => p.id === id ? {...p, notes: newNotes} : p));
     supabase.from("projects").update({ notes: newNotes }).eq("id", id)
       .then(({ error }) => { if (error) console.error("addNote:", error); });
