@@ -230,19 +230,35 @@ function StatusBadge({ status, size = "sm" }) {
   );
 }
 
-// Badge + (for the builder or an Admin) a dropdown to change lifecycle status.
+// Dropdown to change lifecycle status. The selection is staged locally and only
+// persisted when Save is clicked. Non-editors see the current status read-only.
 function StatusControl({ project, authUser, onChangeStatus }) {
   const status = project.lifecycleStatus || DEFAULT_STATUS;
   const canEdit = !!authUser && (authUser.email === project.builderEmail || authUser.isAdmin);
+  const [draft, setDraft] = useState(status);
+  useEffect(() => { setDraft(status); }, [status]);
+
+  if (!canEdit || !onChangeStatus) {
+    const sc = STATUS_COLORS[status] || STATUS_COLORS.active;
+    return (
+      <span style={{display:"inline-flex",alignItems:"center",gap:6,fontFamily:FF,fontSize:13,fontWeight:600,color:sc.text}}>
+        <span style={{width:7,height:7,borderRadius:"50%",background:sc.dot,flexShrink:0}}/>
+        {STATUS_LABELS[status] || STATUS_LABELS.active}
+      </span>
+    );
+  }
+
+  const dirty = draft !== status;
   return (
     <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-      <StatusBadge status={status} size="lg"/>
-      {canEdit && onChangeStatus && (
-        <select value={status} onChange={e=>{ if(e.target.value!==status) onChangeStatus(project, e.target.value); }}
-          style={{fontFamily:FF,fontSize:12,color:C.mushroom700,background:C.white,border:"1.5px solid "+C.mushroom300,borderRadius:DS.radius.md,padding:"5px 8px",cursor:"pointer",outline:"none"}}>
-          {LIFECYCLE_STATUSES.map(s=> <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
-        </select>
-      )}
+      <select value={draft} onChange={e=>setDraft(e.target.value)}
+        style={{fontFamily:FF,fontSize:12,color:C.mushroom700,background:C.white,border:"1.5px solid "+C.mushroom300,borderRadius:DS.radius.md,padding:"5px 8px",cursor:"pointer",outline:"none"}}>
+        {LIFECYCLE_STATUSES.map(s=> <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+      </select>
+      <button type="button" disabled={!dirty} onClick={()=>onChangeStatus(project, draft)}
+        style={{padding:"6px 14px",background:dirty?C.kangkong500:C.mushroom100,color:dirty?C.white:C.mushroom400,border:"none",borderRadius:DS.radius.md,cursor:dirty?"pointer":"default",fontFamily:FF,fontSize:12,fontWeight:600,transition:"all 0.15s"}}>
+        Save
+      </button>
     </div>
   );
 }
@@ -4702,7 +4718,11 @@ const ProjectDetailPage = ({
 
           {/* Creator / created / modified */}
           {(project.builder||project.createdAt||project.lastUpdatedAt)&&(
-            <div style={{display:"flex",gap:24,flexWrap:"wrap",marginBottom:16,padding:"10px 14px",background:C.mushroom50,border:"1px solid "+C.mushroom100,borderRadius:DS.radius.lg}}>
+            <div style={{display:"flex",gap:24,flexWrap:"wrap",alignItems:"center",marginBottom:16,padding:"10px 14px",background:C.mushroom50,border:"1px solid "+C.mushroom100,borderRadius:DS.radius.lg}}>
+              <div>
+                <div style={{fontFamily:FF,fontSize:9,color:C.mushroom400,textTransform:"uppercase",letterSpacing:0.8,marginBottom:4}}>Status</div>
+                <StatusControl project={project} authUser={authUser} onChangeStatus={onChangeStatus}/>
+              </div>
               {project.builder&&(
                 <div>
                   <div style={{fontFamily:FF,fontSize:9,color:C.mushroom400,textTransform:"uppercase",letterSpacing:0.8,marginBottom:2}}>Created by</div>
@@ -5425,12 +5445,6 @@ const ProjectDetailPage = ({
                         );
                       })}
                     </div>
-                  </div>
-
-                  {/* Status */}
-                  <div style={sCard}>
-                    <div style={sTitle}>Status</div>
-                    <StatusControl project={project} authUser={authUser} onChangeStatus={onChangeStatus}/>
                   </div>
 
                   {/* Tier classification */}
