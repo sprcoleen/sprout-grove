@@ -205,6 +205,75 @@ const STAGE_COLORS = {
   thriving: {bg:C.blueberry100,    text:C.blueberry500,     border:C.blueberry400,   dot:C.blueberry500},
 };
 
+// ── Lifecycle status (separate from the build stage) ─────────────────────────
+// Tracks whether a project is still alive, independent of its pipeline stage.
+const LIFECYCLE_STATUSES = ["active", "inactive", "discontinued", "decommissioned"];
+const STATUS_LABELS = {
+  active: "Active", inactive: "Inactive", discontinued: "Discontinued", decommissioned: "Decommissioned",
+};
+const STATUS_COLORS = {
+  active:         {bg:C.kangkong100, text:C.kangkong700, border:C.kangkong200, dot:C.kangkong500},
+  inactive:       {bg:C.mango100,    text:C.mango600,    border:C.mango500,    dot:C.mango500},
+  discontinued:   {bg:C.mushroom100, text:C.mushroom700, border:C.mushroom300, dot:C.mushroom500},
+  decommissioned: {bg:C.tomato100,   text:C.tomato600,   border:C.tomato500,   dot:C.tomato500},
+};
+const DEFAULT_STATUS = "active";
+
+function StatusBadge({ status, size = "sm" }) {
+  const sc = STATUS_COLORS[status] || STATUS_COLORS.active;
+  const label = STATUS_LABELS[status] || STATUS_LABELS.active;
+  return (
+    <span style={{display:"inline-flex",alignItems:"center",gap:4,padding:size==="lg"?"3px 10px":"2px 8px",borderRadius:DS.radius.full,background:sc.bg,color:sc.text,border:"0.5px solid "+sc.border,fontFamily:FF,fontSize:size==="lg"?11:10,fontWeight:600,whiteSpace:"nowrap"}}>
+      <span style={{width:6,height:6,borderRadius:"50%",background:sc.dot,flexShrink:0}}/>
+      {label}
+    </span>
+  );
+}
+
+// Badge + (for the builder or an Admin) a dropdown to change lifecycle status.
+function StatusControl({ project, authUser, onChangeStatus }) {
+  const status = project.lifecycleStatus || DEFAULT_STATUS;
+  const canEdit = !!authUser && (authUser.email === project.builderEmail || authUser.isAdmin);
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+      <StatusBadge status={status} size="lg"/>
+      {canEdit && onChangeStatus && (
+        <select value={status} onChange={e=>{ if(e.target.value!==status) onChangeStatus(project, e.target.value); }}
+          style={{fontFamily:FF,fontSize:12,color:C.mushroom700,background:C.white,border:"1.5px solid "+C.mushroom300,borderRadius:DS.radius.md,padding:"5px 8px",cursor:"pointer",outline:"none"}}>
+          {LIFECYCLE_STATUSES.map(s=> <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+        </select>
+      )}
+    </div>
+  );
+}
+
+// Comments (stored in projects.notes) may be legacy plain strings or JSON-encoded
+// { text, author, authorEmail, at } records. parseNote normalises either shape.
+function parseNote(n) {
+  if (n && typeof n === "object")
+    return { text: n.text || "", author: n.author || "", authorEmail: n.authorEmail || "", at: n.at || "" };
+  if (typeof n === "string") {
+    const s = n.trim();
+    if (s.startsWith("{")) {
+      try {
+        const o = JSON.parse(s);
+        if (o && typeof o === "object" && typeof o.text === "string")
+          return { text: o.text, author: o.author || "", authorEmail: o.authorEmail || "", at: o.at || "" };
+      } catch { /* legacy plain string that merely starts with { */ }
+    }
+    return { text: n, author: "", authorEmail: "", at: "" };
+  }
+  return { text: String(n ?? ""), author: "", authorEmail: "", at: "" };
+}
+
+// "Dec 1, 2026, 3:14 PM"-style stamp for a comment timestamp.
+function noteStamp(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 const TECH_FAQ = [
   {
     q: "Source code",
@@ -1318,12 +1387,14 @@ const OverviewDashboard = ({ projects, wishes, activityLog, authUser, onSelectPr
 
   const getActivityText = (ev) => {
     const stagePillStyle = { display:"inline-flex", alignItems:"center", padding:"1px 7px", borderRadius:DS.radius.full, fontSize:10, fontWeight:600, background:STAGE_COLORS[ev.to_stage]?.bg||C.mushroom100, color:STAGE_COLORS[ev.to_stage]?.text||C.mushroom700, border:`0.5px solid ${STAGE_COLORS[ev.to_stage]?.border||C.mushroom300}`, margin:"0 2px" };
+    const statusPillStyle = { display:"inline-flex", alignItems:"center", padding:"1px 7px", borderRadius:DS.radius.full, fontSize:10, fontWeight:600, background:STATUS_COLORS[ev.to_stage]?.bg||C.mushroom100, color:STATUS_COLORS[ev.to_stage]?.text||C.mushroom700, border:`0.5px solid ${STATUS_COLORS[ev.to_stage]?.border||C.mushroom300}`, margin:"0 2px" };
     if (ev.event_type === "stage_moved")          return <><strong>{ev.entity_name}</strong> moved to <span style={stagePillStyle}>{STAGE_LABELS[ev.to_stage]||ev.to_stage}</span></>;
     if (ev.event_type === "project_added")        return <>added <strong>{ev.entity_name}</strong> to the garden</>;
     if (ev.event_type === "seed_planted")         return <>planted a seed — <strong>{ev.entity_name}</strong></>;
     if (ev.event_type === "seed_fulfilled")       return <>fulfilled seed — <strong>{ev.entity_name}</strong></>;
     if (ev.event_type === "submitted_for_approval") return <>submitted <strong>{ev.entity_name}</strong> for approval</>;
     if (ev.event_type === "approved")             return <>approved <strong>{ev.entity_name}</strong></>;
+    if (ev.event_type === "status_changed")       return <><strong>{ev.entity_name}</strong> marked <span style={statusPillStyle}>{STATUS_LABELS[ev.to_stage]||ev.to_stage}</span></>;
     return <>{(ev.event_type||"").replace(/_/g," ")} — <strong>{ev.entity_name}</strong></>;
   };
 
@@ -1973,6 +2044,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
   const [stageFilter, setStageFilter] = useState(initialStageFilter);
   const [builderFilter, setBuilderFilter] = useState("All");
   const [countryFilter, setCountryFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
   const [tierFilter, setTierFilter] = useState("All");
   const [sortCol, setSortCol]   = useState("created");
   const [sortDir, setSortDir]   = useState("desc");
@@ -1992,7 +2064,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  const activeFilterCount = (deptFilter!=="All"?1:0)+(stageFilter!=="All"?1:0)+(builderFilter!=="All"?1:0)+(countryFilter!=="All"?1:0)+(tierFilter!=="All"?1:0);
+  const activeFilterCount = (deptFilter!=="All"?1:0)+(stageFilter!=="All"?1:0)+(builderFilter!=="All"?1:0)+(countryFilter!=="All"?1:0)+(tierFilter!=="All"?1:0)+(statusFilter!=="All"?1:0);
 
   const filteredBase = projects.filter(p => {
     const q = search.toLowerCase();
@@ -2001,7 +2073,8 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
     const mc = capFilter === "All" || p.capability === capFilter;
     const mb = builderFilter === "All" || p.builder === builderFilter;
     const mct = countryFilter === "All" || p.country === countryFilter;
-    return stageFilter === "seed" ? false : ms && md && mc && mb && mct && (stageFilter==="All" || p.stage===stageFilter);
+    const mst = statusFilter === "All" || (p.lifecycleStatus||"active") === statusFilter;
+    return stageFilter === "seed" ? false : ms && md && mc && mb && mct && mst && (stageFilter==="All" || p.stage===stageFilter);
   });
 
   const filtered = tierFilter === "All" ? filteredBase : filteredBase.filter(p =>
@@ -2113,7 +2186,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
                 <span style={{fontFamily:FF,fontSize:12,fontWeight:700,color:C.mushroom700}}>Filter projects</span>
                 {activeFilterCount>0&&(
-                  <button onClick={()=>{setDeptFilter("All");setCapFilter("All");setStageFilter("All");setBuilderFilter("All");setCountryFilter("All");setTierFilter("All");}} style={{background:"none",border:"none",cursor:"pointer",fontFamily:FF,fontSize:11,color:C.tomato500,fontWeight:600}}>Clear all</button>
+                  <button onClick={()=>{setDeptFilter("All");setCapFilter("All");setStageFilter("All");setBuilderFilter("All");setCountryFilter("All");setTierFilter("All");setStatusFilter("All");}} style={{background:"none",border:"none",cursor:"pointer",fontFamily:FF,fontSize:11,color:C.tomato500,fontWeight:600}}>Clear all</button>
                 )}
               </div>
 
@@ -2147,6 +2220,16 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
                 </div>
               </div>
 
+              {/* Status */}
+              <div style={{marginTop:14}}>
+                <div style={{fontFamily:FF,fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:0.8,color:C.mushroom400,marginBottom:8}}>Status</div>
+                <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+                  {["All",...LIFECYCLE_STATUSES].map(s=>(
+                    <Chip key={s} label={s==="All"?"All":STATUS_LABELS[s]} active={statusFilter===s} onClick={()=>setStatusFilter(s)}/>
+                  ))}
+                </div>
+              </div>
+
               {/* Country */}
               <div style={{marginTop:14}}>
                 <div style={{fontFamily:FF,fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:0.8,color:C.mushroom400,marginBottom:8}}>Country</div>
@@ -2174,6 +2257,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
             {builderFilter!=="All"&&<ActiveFilterChip label={builderFilter} onRemove={()=>setBuilderFilter("All")}/>}
             {countryFilter!=="All"&&<ActiveFilterChip label={COUNTRY_NAME[countryFilter]} onRemove={()=>setCountryFilter("All")} icon={<FlagSVG country={countryFilter} w={14} h={10}/>}/>}
             {tierFilter!=="All"&&<ActiveFilterChip label={tierFilter===0?"Unclassified":`Tier ${tierFilter}`} onRemove={()=>setTierFilter("All")}/>}
+            {statusFilter!=="All"&&<ActiveFilterChip label={STATUS_LABELS[statusFilter]} onRemove={()=>setStatusFilter("All")}/>}
           </div>
         )}
 
@@ -2250,6 +2334,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
                 >
                   {/* Stage + tier badges — top-right corner */}
                   <div style={{position:"absolute",top:14,right:14,display:"flex",gap:4,alignItems:"center"}}>
+                    {p.lifecycleStatus&&p.lifecycleStatus!=="active"&&<StatusBadge status={p.lifecycleStatus}/>}
                     {p.tier!==null&&p.tier!==undefined&&<TierBadge tier={p.tier}/>}
                     <span style={{display:"inline-flex",alignItems:"center",gap:4,padding:"2px 8px",borderRadius:DS.radius.full,background:sc.bg,color:sc.text,border:"0.5px solid "+sc.border,fontFamily:FF,fontSize:10,fontWeight:600,whiteSpace:"nowrap"}}>
                       <span style={{width:6,height:6,borderRadius:"50%",background:sc.dot,flexShrink:0}}/>
@@ -2298,7 +2383,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
                       </div>
                       <span style={{fontFamily:FF,fontSize:12,color:C.mushroom600,fontWeight:500}}>{p.builder||"Unknown"}</span>
                     </div>
-                    {(authUser?.email===p.builderEmail||authUser?.isAdmin)&&(
+                    {(authUser?.email===p.builderEmail||authUser?.isAdmin||(p.collaboratorEmails||[]).includes(authUser?.email))&&(
                       <button onClick={e=>{e.stopPropagation();onViewDetail&&onViewDetail(p);}} title="Edit your project"
                         style={{background:C.kangkong50,border:"1px solid "+C.kangkong200,cursor:"pointer",padding:"4px 7px",borderRadius:DS.radius.sm,display:"flex",alignItems:"center",color:C.kangkong600,transition:"all 0.15s",flexShrink:0}}
                         onMouseOver={e=>{e.currentTarget.style.background=C.kangkong100;e.currentTarget.style.borderColor=C.kangkong400;}}
@@ -2969,8 +3054,8 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
                         {/* Seedling submission status — "needed" chips only visible to builder/admin */}
                         {stage==="seedling"&&(
                           <div style={{display:"flex",gap:4,marginBottom:8,flexWrap:"wrap"}}>
-                            {(authUser?.email===p.builderEmail||authUser?.isAdmin)&&!p.prototypeLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mushroom400,border:"1px solid "+C.mushroom300,borderRadius:DS.radius.full,padding:"1px 7px"}}>Prototype needed</span>}
-                            {(authUser?.email===p.builderEmail||authUser?.isAdmin)&&!p.deckLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mushroom400,border:"1px solid "+C.mushroom300,borderRadius:DS.radius.full,padding:"1px 7px"}}>Deck needed</span>}
+                            {(authUser?.email===p.builderEmail||authUser?.isAdmin||(p.collaboratorEmails||[]).includes(authUser?.email))&&!p.prototypeLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mushroom400,border:"1px solid "+C.mushroom300,borderRadius:DS.radius.full,padding:"1px 7px"}}>Prototype needed</span>}
+                            {(authUser?.email===p.builderEmail||authUser?.isAdmin||(p.collaboratorEmails||[]).includes(authUser?.email))&&!p.deckLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mushroom400,border:"1px solid "+C.mushroom300,borderRadius:DS.radius.full,padding:"1px 7px"}}>Deck needed</span>}
                             {p.prototypeLink&&p.deckLink&&<span style={{fontFamily:FF,fontSize:9,color:C.mango600,fontWeight:600,border:"1px solid "+C.mango300,background:C.mango50,borderRadius:DS.radius.full,padding:"1px 7px"}}>Ready for Nursery →</span>}
                           </div>
                         )}
@@ -3552,7 +3637,7 @@ function ReleaseGateBanner({ project, authUser, onSubmitReleaseReview, onRelease
 }
 
 // ── Detail Panel ──────────────────────────────────────────────────────────────
-const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,onEdit,onSubmitToNursery,onWithdrawFromNursery,onApproveProject,onNeedsRework,onMarkNotificationsRead,onToggleInterested,onViewDetail,onMoveStage,onSubmitReleaseReview,onReleaseReviewAction,onRequestDeletion,pendingDeleteIds}) => {
+const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,onEdit,onSubmitToNursery,onWithdrawFromNursery,onApproveProject,onNeedsRework,onMarkNotificationsRead,onToggleInterested,onViewDetail,onMoveStage,onSubmitReleaseReview,onReleaseReviewAction,onRequestDeletion,onChangeStatus,pendingDeleteIds}) => {
   const [noteText,setNoteText] = useState("");
   const interestedUsers = project.interestedUsers || [];
   const isInterested    = authUser ? interestedUsers.includes(authUser.email) : false;
@@ -3593,7 +3678,7 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
             <TierBadge tier={project.tier}/>
           </div>
           <div style={{display:"flex",gap:6,alignItems:"center"}}>
-            {(authUser?.email===project.builderEmail||authUser?.isAdmin)&&(
+            {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email))&&(
               <button onClick={()=>onViewDetail&&onViewDetail(project)} title="Edit project"
                 style={{display:"flex",alignItems:"center",background:C.kangkong50,border:"1px solid "+C.kangkong300,color:C.kangkong700,cursor:"pointer",padding:"5px 8px",borderRadius:DS.radius.sm,transition:"all 0.15s"}}
                 onMouseOver={e=>{e.currentTarget.style.background=C.kangkong100;e.currentTarget.style.borderColor=C.kangkong500;}}
@@ -3803,8 +3888,8 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
                 Under review by the Release Manager (Belle Asis / Diane Litan). You'll be notified once a decision is made.
               </div>
             )}
-            {/* Withdraw button — builder or Admin */}
-            {(authUser?.email===project.builderEmail||authUser?.isAdmin)&&(
+            {/* Withdraw button — builder, collaborator, or Admin */}
+            {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email))&&(
               <button onClick={()=>onWithdrawFromNursery?.(project.id)} style={{
                 width:"100%",padding:"7px",marginTop:10,
                 background:"transparent",border:"1px solid "+C.mushroom300,
@@ -3826,7 +3911,7 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
               compact={true}
             />
             {/* Stage advance button — only when gate is clear and user can edit */}
-            {(authUser?.email===project.builderEmail||authUser?.isAdmin) && (() => {
+            {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email)) && (() => {
               const gate = getStageGate(project);
               if (authUser?.isAdmin || !gate.blocked) {
                 const stagesArr = ["seedling","nursery","sprout","bloom","thriving"];
@@ -3944,18 +4029,26 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
           </>);
         })()}
 
+        <div style={{marginBottom:16}}>
+          <div style={{fontFamily:FF,fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,color:C.mushroom500,marginBottom:8}}>Status</div>
+          <StatusControl project={project} authUser={authUser} onChangeStatus={onChangeStatus}/>
+        </div>
+
         <div>
           <div style={{fontFamily:FF,fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,color:C.mushroom500,marginBottom:8,display:"flex",alignItems:"center",gap:5}}>
-            <IcoNote size={13} color={C.mushroom400}/> Notes
+            <IcoNote size={13} color={C.mushroom400}/> Comments
           </div>
-          {(project.notes||[]).length===0&&<div style={{fontFamily:FF,fontSize:12,color:C.mushroom400,fontStyle:"italic",marginBottom:8}}>No notes yet</div>}
-          {(project.notes||[]).map((n,i)=>(
-            <div key={i} style={{background:C.kangkong50,border:"1px solid "+C.kangkong100,borderRadius:DS.radius.md,padding:"7px 10px",marginBottom:6,fontFamily:FF,fontSize:12,color:C.mushroom700,lineHeight:1.4,borderLeft:"3px solid "+C.kangkong400}}>{n}</div>
-          ))}
+          {(project.notes||[]).length===0&&<div style={{fontFamily:FF,fontSize:12,color:C.mushroom400,fontStyle:"italic",marginBottom:8}}>No comments yet</div>}
+          {(project.notes||[]).map((n,i)=>{const c=parseNote(n);return(
+            <div key={i} style={{background:C.kangkong50,border:"1px solid "+C.kangkong100,borderRadius:DS.radius.md,padding:"7px 10px",marginBottom:6,fontFamily:FF,fontSize:12,color:C.mushroom700,lineHeight:1.4,borderLeft:"3px solid "+C.kangkong400}}>
+              <div>{c.text}</div>
+              {(c.author||c.at)&&<div style={{marginTop:4,fontFamily:FF,fontSize:10,color:C.mushroom400}}>{c.author}{c.author&&c.at?" · ":""}{noteStamp(c.at)}</div>}
+            </div>
+          );})}
           <div style={{display:"flex",gap:6,marginTop:6}}>
             <input value={noteText} onChange={e=>setNoteText(e.target.value)}
               onKeyDown={e=>{if(e.key==="Enter"){onNote(project.id,noteText);setNoteText("");}}}
-              placeholder="Add a note..."
+              placeholder="Add a comment..."
               style={{flex:1,padding:"7px 10px",borderRadius:DS.radius.md,border:"1.5px solid "+C.mushroom300,fontFamily:FF,fontSize:12,color:C.mushroom800,background:C.mushroom50,outline:"none",transition:"border-color 0.15s"}}
               onFocus={e=>e.target.style.borderColor=C.kangkong500}
               onBlur={e=>e.target.style.borderColor=C.mushroom300}
@@ -3995,7 +4088,7 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
 // ── Project Detail Page ───────────────────────────────────────────────────────
 const ProjectDetailPage = ({
   project, allProjects, authUser,
-  onBack, onNote, onUpdateProject, onViewRelated,
+  onBack, onNote, onUpdateProject, onViewRelated, onChangeStatus,
   onSubmitToNursery, onWithdrawFromNursery,
   onApproveProject, onNeedsRework,
   onMarkNotificationsRead, onToggleInterested, onSaveClassification, onCreateDevopsRequest,
@@ -4304,7 +4397,7 @@ const ProjectDetailPage = ({
     || cHasSensitiveData !== (project.hasSensitiveData ?? null)
     || cStoresInputs !== (project.storesUserInputs ?? null);
 
-  const canEdit = !!(authUser && (authUser.email === project.builderEmail || authUser.isAdmin)
+  const canEdit = !!(authUser && (authUser.email === project.builderEmail || authUser.isAdmin || (project.collaboratorEmails||[]).includes(authUser.email))
     && !(project.reviewStatus === "pending" && !authUser.isAdmin));
 
   const saveErrors = [
@@ -5223,18 +5316,21 @@ const ProjectDetailPage = ({
 
                       <div style={{background:C.white,border:"1px solid "+C.mushroom200,borderRadius:DS.radius.xl,padding:"20px 22px",boxShadow:DS.shadow.sm}}>
                         <div style={{marginBottom:16}}>
-                          <div style={{fontFamily:FF,fontSize:14,fontWeight:600,color:C.mushroom900,marginBottom:3}}>Impact &amp; notes</div>
+                          <div style={{fontFamily:FF,fontSize:14,fontWeight:600,color:C.mushroom900,marginBottom:3}}>Impact &amp; comments</div>
                           <div style={{fontFamily:FF,fontSize:12,color:C.mushroom500,lineHeight:1.6}}>How has this project made things better?</div>
                         </div>
                         <div style={{fontFamily:FF,fontSize:13,color:C.mushroom400,lineHeight:1.6}}>
-                          Use the Notes &amp; Milestones panel on the right to record impact metrics, milestones, and updates.
+                          Use the Comments &amp; Milestones panel on the right to record impact metrics, milestones, and updates.
                         </div>
                         {project.notes?.length>0&&(
                           <div style={{marginTop:16}}>
-                            <div style={{fontFamily:FF,fontSize:11,fontWeight:600,color:C.mushroom600,textTransform:"uppercase",letterSpacing:0.5,marginBottom:8}}>Recent notes</div>
-                            {project.notes.slice(-3).reverse().map((n,i)=>(
-                              <div key={i} style={{padding:"8px 12px",background:C.mushroom50,borderRadius:DS.radius.md,marginBottom:8,fontFamily:FF,fontSize:12,color:C.mushroom700,lineHeight:1.5}}>{typeof n==="string"?n:n.text||""}</div>
-                            ))}
+                            <div style={{fontFamily:FF,fontSize:11,fontWeight:600,color:C.mushroom600,textTransform:"uppercase",letterSpacing:0.5,marginBottom:8}}>Recent comments</div>
+                            {project.notes.slice(-3).reverse().map((n,i)=>{const c=parseNote(n);return(
+                              <div key={i} style={{padding:"8px 12px",background:C.mushroom50,borderRadius:DS.radius.md,marginBottom:8,fontFamily:FF,fontSize:12,color:C.mushroom700,lineHeight:1.5}}>
+                                <div>{c.text}</div>
+                                {(c.author||c.at)&&<div style={{marginTop:3,fontFamily:FF,fontSize:10,color:C.mushroom400}}>{c.author}{c.author&&c.at?" · ":""}{noteStamp(c.at)}</div>}
+                              </div>
+                            );})}
                           </div>
                         )}
                       </div>
@@ -5329,6 +5425,12 @@ const ProjectDetailPage = ({
                         );
                       })}
                     </div>
+                  </div>
+
+                  {/* Status */}
+                  <div style={sCard}>
+                    <div style={sTitle}>Status</div>
+                    <StatusControl project={project} authUser={authUser} onChangeStatus={onChangeStatus}/>
                   </div>
 
                   {/* Tier classification */}
@@ -5426,7 +5528,7 @@ const ProjectDetailPage = ({
                 Awaiting approver sign-off{project.approvalRequestedAt?` — submitted ${new Date(project.approvalRequestedAt).toLocaleDateString("en-PH",{month:"short",day:"numeric",year:"numeric"})}`:""}
               </div>
               {project.approverName&&<div style={{fontFamily:FF,fontSize:12,color:C.mushroom500,marginTop:2}}>Reviewer: {project.approverName}</div>}
-              {(authUser?.email===project.builderEmail||authUser?.isAdmin)&&(
+              {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email))&&(
                 <button onClick={()=>onWithdrawFromNursery?.(project.id)} style={{width:"100%",padding:"8px",marginTop:14,background:"transparent",border:"1px solid "+C.mushroom300,borderRadius:DS.radius.md,fontFamily:FF,fontSize:12,color:C.mushroom500,cursor:"pointer",transition:"all 0.15s"}}>Withdraw from Review</button>
               )}
             </div>
@@ -5443,7 +5545,7 @@ const ProjectDetailPage = ({
                 compact={false}
               />
               {/* Stage advance button — only when gate cleared */}
-              {(authUser?.email===project.builderEmail||authUser?.isAdmin)&&(()=>{
+              {(authUser?.email===project.builderEmail||authUser?.isAdmin||(project.collaboratorEmails||[]).includes(authUser?.email))&&(()=>{
                 const gate = getStageGate(project);
                 if (authUser?.isAdmin||!gate.blocked) {
                   const stagesArr=["seedling","nursery","sprout","bloom","thriving"];
@@ -5558,16 +5660,19 @@ const ProjectDetailPage = ({
           {/* Notes */}
           <div>
             <div style={{fontFamily:FF,fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,color:C.mushroom500,marginBottom:10,display:"flex",alignItems:"center",gap:6}}>
-              <IcoNote size={14} color={C.mushroom400}/> Notes
+              <IcoNote size={14} color={C.mushroom400}/> Comments
             </div>
-            {(project.notes||[]).length===0&&<div style={{fontFamily:FF,fontSize:13,color:C.mushroom400,fontStyle:"italic",marginBottom:10}}>No notes yet</div>}
-            {(project.notes||[]).map((n,i)=>(
-              <div key={i} style={{background:C.kangkong50,border:"1px solid "+C.kangkong100,borderRadius:DS.radius.md,padding:"9px 14px",marginBottom:8,fontFamily:FF,fontSize:13,color:C.mushroom700,lineHeight:1.5,borderLeft:"3px solid "+C.kangkong400}}>{n}</div>
-            ))}
+            {(project.notes||[]).length===0&&<div style={{fontFamily:FF,fontSize:13,color:C.mushroom400,fontStyle:"italic",marginBottom:10}}>No comments yet</div>}
+            {(project.notes||[]).map((n,i)=>{const c=parseNote(n);return(
+              <div key={i} style={{background:C.kangkong50,border:"1px solid "+C.kangkong100,borderRadius:DS.radius.md,padding:"9px 14px",marginBottom:8,fontFamily:FF,fontSize:13,color:C.mushroom700,lineHeight:1.5,borderLeft:"3px solid "+C.kangkong400}}>
+                <div>{c.text}</div>
+                {(c.author||c.at)&&<div style={{marginTop:5,fontFamily:FF,fontSize:11,color:C.mushroom400}}>{c.author}{c.author&&c.at?" · ":""}{noteStamp(c.at)}</div>}
+              </div>
+            );})}
             <div style={{display:"flex",gap:8,marginTop:8}}>
               <input value={noteText} onChange={e=>setNoteText(e.target.value)}
                 onKeyDown={e=>{if(e.key==="Enter"&&noteText.trim()){onNote(project.id,noteText);setNoteText("");}}}
-                placeholder="Add a note..."
+                placeholder="Add a comment..."
                 style={{flex:1,padding:"9px 12px",borderRadius:DS.radius.md,border:"1.5px solid "+C.mushroom300,fontFamily:FF,fontSize:13,color:C.mushroom800,background:C.white,outline:"none",transition:"border-color 0.15s"}}
                 onFocus={e=>e.target.style.borderColor=C.kangkong500}
                 onBlur={e=>e.target.style.borderColor=C.mushroom300}
@@ -10073,7 +10178,13 @@ export default function SproutAIGarden() {
     if (!text.trim()) return;
     const updated = projects.find(p => p.id === id);
     if (!updated) return;
-    const newNotes = [...(updated.notes || []), text.trim()];
+    const entry = JSON.stringify({
+      text:        text.trim(),
+      author:      authUser.displayName || authUser.email,
+      authorEmail: authUser.email,
+      at:          new Date().toISOString(),
+    });
+    const newNotes = [...(updated.notes || []), entry];
     setProjects(prev => prev.map(p => p.id === id ? {...p, notes: newNotes} : p));
     supabase.from("projects").update({ notes: newNotes }).eq("id", id)
       .then(({ error }) => { if (error) console.error("addNote:", error); });
@@ -10139,7 +10250,7 @@ export default function SproutAIGarden() {
   };
 
   const handleUpdateProject = async (updated) => {
-    if (!authUser || (authUser.email !== updated.builderEmail && !authUser.isAdmin)) return { ok: false };
+    if (!authUser || (authUser.email !== updated.builderEmail && !authUser.isAdmin && !(updated.collaboratorEmails||[]).includes(authUser.email))) return { ok: false };
     const row = fromProject(updated);
     delete row.country; // country is immutable — never send in UPDATE
     const { error } = await supabase.from("projects").update(row).eq("id", updated.id);
@@ -10151,7 +10262,7 @@ export default function SproutAIGarden() {
   const handleSaveClassification = async (projectId, {hasBackend, targetUsers, tier, githubRepo, hosting, requiresAuth, authType, hasDatabase, database, connectsSproutDb, sproutDbDetails, dataSensitivity, sendsToExternalAI, hasSensitiveData}) => {
     const project = projects.find(p => p.id === projectId);
     if (!project) return;
-    if (!authUser || (authUser.email !== project.builderEmail && !authUser.isAdmin)) return;
+    if (!authUser || (authUser.email !== project.builderEmail && !authUser.isAdmin && !(project.collaboratorEmails||[]).includes(authUser.email))) return;
     const now = new Date().toISOString();
     const { error } = await supabase.from("projects").update({
       has_backend: hasBackend, target_users: targetUsers, tier, last_updated: now,
@@ -10231,6 +10342,18 @@ export default function SproutAIGarden() {
     supabase.from("projects").update(dbUpdate).eq("id", project.id)
       .then(({ error }) => { if (error) console.error("handleMoveStage:", error); });
     logActivity("stage_moved", project.name, { project_id: String(project.id), from_stage: project.stage, to_stage: next });
+  };
+
+  // Lifecycle status change (separate from stage). Builder or Admin only; logged.
+  const handleChangeStatus = (project, next) => {
+    if (!authUser || (authUser.email !== project.builderEmail && !authUser.isAdmin)) return;
+    if (!LIFECYCLE_STATUSES.includes(next)) return;
+    const current = project.lifecycleStatus || DEFAULT_STATUS;
+    if (next === current) return;
+    setProjects(prev => prev.map(p => p.id === project.id ? {...p, lifecycleStatus: next, lastUpdated: 0} : p));
+    supabase.from("projects").update({ lifecycle_status: next, last_updated: new Date().toISOString() }).eq("id", project.id)
+      .then(({ error }) => { if (error) console.error("handleChangeStatus:", error); });
+    logActivity("status_changed", project.name, { project_id: String(project.id), from_stage: current, to_stage: next });
   };
 
   // ── Release Review handlers ────────────────────────────────────────────────
@@ -10872,6 +10995,7 @@ export default function SproutAIGarden() {
               onSyncJiraTickets={handleSyncJiraTickets}
               devopsRequests={devopsRequests.filter(r=>String(r.projectId)===String(detailProject.id))}
               onMoveStage={handleMoveStage}
+              onChangeStatus={handleChangeStatus}
               onSubmitReleaseReview={handleSubmitReleaseReview}
               onReleaseReviewAction={handleReleaseReviewAction}
               onRequestDeletion={(entity,type)=>setDeleteReqModal({entity,entityType:type})}
@@ -10893,6 +11017,7 @@ export default function SproutAIGarden() {
             onToggleInterested={handleToggleInterested}
             onViewDetail={p=>{setDetailProject(p);setSelected(null);setView("project-detail");}}
             onMoveStage={handleMoveStage}
+            onChangeStatus={handleChangeStatus}
             onSubmitReleaseReview={handleSubmitReleaseReview}
             onReleaseReviewAction={handleReleaseReviewAction}
             onRequestDeletion={(entity,type)=>setDeleteReqModal({entity,entityType:type})}

@@ -15,6 +15,7 @@ export const toProject = (row) => ({
   builtFor:        Array.isArray(row.built_for) ? row.built_for : (row.built_for ? [row.built_for] : []),
   area:            row.problem_space,
   stage:           row.stage,
+  lifecycleStatus: row.lifecycle_status || 'active',
   impact:          row.impact        || 'TBD',
   impactNum:       row.impact_num    || 'TBD',
   builder:         row.builder,

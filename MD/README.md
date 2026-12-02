@@ -4,6 +4,7 @@ Reference set for Grove (SproutAIGarden), reconstructed from the shipped code on
 
 | Document | What it covers | Read it when |
 |---|---|---|
+| [GROVE-OVERVIEW.md](GROVE-OVERVIEW.md) | Plain-language intent and feature list, reviewed 2026-12-01 | You need to explain Grove to someone, or want the feature inventory |
 | [PRD.md](PRD.md) | Product: users, stages, tiers, the stage gate, permissions, views, hard constraints | You need to know *what the product does* or *why a rule exists* |
 | [TECHNICAL.md](TECHNICAL.md) | Stack, repo layout, auth flow, data layer, database, integrations, deployment, known drift | You are about to change code |
 | [NEXT-STEPS.md](NEXT-STEPS.md) | Prioritised backlog — verification tasks, drift fixes, test gaps | You are deciding what to work on |
