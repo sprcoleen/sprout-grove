@@ -9089,11 +9089,18 @@ function AdminDashboard({ projects, wishes, deleteRequests, authUser, onApprove,
   const [attnSelected, setAttnSelected] = React.useState(new Set());
   const [expandedCreators, setExpandedCreators] = React.useState(new Set());
 
+  // Dead projects (discontinued/decommissioned) drop out of every admin work
+  // list — there's nothing to chase, tier, or review on a project that's gone.
+  const liveProjects = React.useMemo(
+    () => projects.filter(p => p.lifecycleStatus !== "discontinued" && p.lifecycleStatus !== "decommissioned"),
+    [projects]
+  );
+
   const pendingDels   = deleteRequests.filter(r => r.status === "pending");
   const resolvedDels  = deleteRequests.filter(r => r.status !== "pending");
-  const unclassified  = projects.filter(p => p.tier === null || p.tier === undefined);
-  const pendingReview = projects.filter(p => p.releaseReviewStatus === "pending");
-  const flagged       = projects.filter(p =>
+  const unclassified  = liveProjects.filter(p => p.tier === null || p.tier === undefined);
+  const pendingReview = liveProjects.filter(p => p.releaseReviewStatus === "pending");
+  const flagged       = liveProjects.filter(p =>
     (p.externalAccess === true && p.requiresAuth === false) ||
     (p.sendsToExternalAI === true && p.hasSensitiveData === true)
   );
@@ -9101,10 +9108,10 @@ function AdminDashboard({ projects, wishes, deleteRequests, authUser, onApprove,
   const auditList = auditFilter === "unclassified"  ? unclassified
                   : auditFilter === "pending_review" ? pendingReview
                   : auditFilter === "flagged"        ? flagged
-                  : projects;
+                  : liveProjects;
 
   // Every project with something the admin needs chased, tagged with why.
-  const attentionAll = React.useMemo(() => projects.reduce((acc, p) => {
+  const attentionAll = React.useMemo(() => liveProjects.reduce((acc, p) => {
     const untiered = p.tier === null || p.tier === undefined;
     const stale    = (p.lastUpdated ?? 0) > STALE_DAYS;
     if (!untiered && !stale) return acc;
@@ -9120,7 +9127,7 @@ function AdminDashboard({ projects, wishes, deleteRequests, authUser, onApprove,
         .filter(Boolean).join(" · "),
     });
     return acc;
-  }, []), [projects]);
+  }, []), [liveProjects]);
 
   const attentionList = attnFilter === "all" ? attentionAll
                       : attnFilter === "both" ? attentionAll.filter(a => a.kind === "both")
@@ -9522,7 +9529,7 @@ function AdminDashboard({ projects, wishes, deleteRequests, authUser, onApprove,
           {/* Filter chips */}
           <div style={{display:"flex",gap:6,marginBottom:16,flexWrap:"wrap"}}>
             {[
-              {k:"all",         label:`All (${projects.length})`},
+              {k:"all",         label:`All (${liveProjects.length})`},
               {k:"unclassified",label:`Unclassified (${unclassified.length})`,  active: unclassified.length > 0},
               {k:"pending_review",label:`Pending RM Review (${pendingReview.length})`, active: pendingReview.length > 0},
               {k:"flagged",     label:`Security Flags (${flagged.length})`,     active: flagged.length > 0},
