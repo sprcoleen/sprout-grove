@@ -4702,7 +4702,11 @@ const ProjectDetailPage = ({
 
           {/* Creator / created / modified */}
           {(project.builder||project.createdAt||project.lastUpdatedAt)&&(
-            <div style={{display:"flex",gap:24,flexWrap:"wrap",marginBottom:16,padding:"10px 14px",background:C.mushroom50,border:"1px solid "+C.mushroom100,borderRadius:DS.radius.lg}}>
+            <div style={{display:"flex",gap:24,flexWrap:"wrap",alignItems:"center",marginBottom:16,padding:"10px 14px",background:C.mushroom50,border:"1px solid "+C.mushroom100,borderRadius:DS.radius.lg}}>
+              <div>
+                <div style={{fontFamily:FF,fontSize:9,color:C.mushroom400,textTransform:"uppercase",letterSpacing:0.8,marginBottom:4}}>Status</div>
+                <StatusControl project={project} authUser={authUser} onChangeStatus={onChangeStatus}/>
+              </div>
               {project.builder&&(
                 <div>
                   <div style={{fontFamily:FF,fontSize:9,color:C.mushroom400,textTransform:"uppercase",letterSpacing:0.8,marginBottom:2}}>Created by</div>
@@ -5425,12 +5429,6 @@ const ProjectDetailPage = ({
                         );
                       })}
                     </div>
-                  </div>
-
-                  {/* Status */}
-                  <div style={sCard}>
-                    <div style={sTitle}>Status</div>
-                    <StatusControl project={project} authUser={authUser} onChangeStatus={onChangeStatus}/>
                   </div>
 
                   {/* Tier classification */}
