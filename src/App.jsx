@@ -205,6 +205,48 @@ const STAGE_COLORS = {
   thriving: {bg:C.blueberry100,    text:C.blueberry500,     border:C.blueberry400,   dot:C.blueberry500},
 };
 
+// ── Lifecycle status (separate from the build stage) ─────────────────────────
+// Tracks whether a project is still alive, independent of its pipeline stage.
+const LIFECYCLE_STATUSES = ["active", "inactive", "discontinued", "decommissioned"];
+const STATUS_LABELS = {
+  active: "Active", inactive: "Inactive", discontinued: "Discontinued", decommissioned: "Decommissioned",
+};
+const STATUS_COLORS = {
+  active:         {bg:C.kangkong100, text:C.kangkong700, border:C.kangkong200, dot:C.kangkong500},
+  inactive:       {bg:C.mango100,    text:C.mango600,    border:C.mango500,    dot:C.mango500},
+  discontinued:   {bg:C.mushroom100, text:C.mushroom700, border:C.mushroom300, dot:C.mushroom500},
+  decommissioned: {bg:C.tomato100,   text:C.tomato600,   border:C.tomato500,   dot:C.tomato500},
+};
+const DEFAULT_STATUS = "active";
+
+function StatusBadge({ status, size = "sm" }) {
+  const sc = STATUS_COLORS[status] || STATUS_COLORS.active;
+  const label = STATUS_LABELS[status] || STATUS_LABELS.active;
+  return (
+    <span style={{display:"inline-flex",alignItems:"center",gap:4,padding:size==="lg"?"3px 10px":"2px 8px",borderRadius:DS.radius.full,background:sc.bg,color:sc.text,border:"0.5px solid "+sc.border,fontFamily:FF,fontSize:size==="lg"?11:10,fontWeight:600,whiteSpace:"nowrap"}}>
+      <span style={{width:6,height:6,borderRadius:"50%",background:sc.dot,flexShrink:0}}/>
+      {label}
+    </span>
+  );
+}
+
+// Badge + (for the builder or an Admin) a dropdown to change lifecycle status.
+function StatusControl({ project, authUser, onChangeStatus }) {
+  const status = project.lifecycleStatus || DEFAULT_STATUS;
+  const canEdit = !!authUser && (authUser.email === project.builderEmail || authUser.isAdmin);
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+      <StatusBadge status={status} size="lg"/>
+      {canEdit && onChangeStatus && (
+        <select value={status} onChange={e=>{ if(e.target.value!==status) onChangeStatus(project, e.target.value); }}
+          style={{fontFamily:FF,fontSize:12,color:C.mushroom700,background:C.white,border:"1.5px solid "+C.mushroom300,borderRadius:DS.radius.md,padding:"5px 8px",cursor:"pointer",outline:"none"}}>
+          {LIFECYCLE_STATUSES.map(s=> <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+        </select>
+      )}
+    </div>
+  );
+}
+
 // Comments (stored in projects.notes) may be legacy plain strings or JSON-encoded
 // { text, author, authorEmail, at } records. parseNote normalises either shape.
 function parseNote(n) {
@@ -1345,12 +1387,14 @@ const OverviewDashboard = ({ projects, wishes, activityLog, authUser, onSelectPr
 
   const getActivityText = (ev) => {
     const stagePillStyle = { display:"inline-flex", alignItems:"center", padding:"1px 7px", borderRadius:DS.radius.full, fontSize:10, fontWeight:600, background:STAGE_COLORS[ev.to_stage]?.bg||C.mushroom100, color:STAGE_COLORS[ev.to_stage]?.text||C.mushroom700, border:`0.5px solid ${STAGE_COLORS[ev.to_stage]?.border||C.mushroom300}`, margin:"0 2px" };
+    const statusPillStyle = { display:"inline-flex", alignItems:"center", padding:"1px 7px", borderRadius:DS.radius.full, fontSize:10, fontWeight:600, background:STATUS_COLORS[ev.to_stage]?.bg||C.mushroom100, color:STATUS_COLORS[ev.to_stage]?.text||C.mushroom700, border:`0.5px solid ${STATUS_COLORS[ev.to_stage]?.border||C.mushroom300}`, margin:"0 2px" };
     if (ev.event_type === "stage_moved")          return <><strong>{ev.entity_name}</strong> moved to <span style={stagePillStyle}>{STAGE_LABELS[ev.to_stage]||ev.to_stage}</span></>;
     if (ev.event_type === "project_added")        return <>added <strong>{ev.entity_name}</strong> to the garden</>;
     if (ev.event_type === "seed_planted")         return <>planted a seed — <strong>{ev.entity_name}</strong></>;
     if (ev.event_type === "seed_fulfilled")       return <>fulfilled seed — <strong>{ev.entity_name}</strong></>;
     if (ev.event_type === "submitted_for_approval") return <>submitted <strong>{ev.entity_name}</strong> for approval</>;
     if (ev.event_type === "approved")             return <>approved <strong>{ev.entity_name}</strong></>;
+    if (ev.event_type === "status_changed")       return <><strong>{ev.entity_name}</strong> marked <span style={statusPillStyle}>{STATUS_LABELS[ev.to_stage]||ev.to_stage}</span></>;
     return <>{(ev.event_type||"").replace(/_/g," ")} — <strong>{ev.entity_name}</strong></>;
   };
 
@@ -2000,6 +2044,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
   const [stageFilter, setStageFilter] = useState(initialStageFilter);
   const [builderFilter, setBuilderFilter] = useState("All");
   const [countryFilter, setCountryFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
   const [tierFilter, setTierFilter] = useState("All");
   const [sortCol, setSortCol]   = useState("created");
   const [sortDir, setSortDir]   = useState("desc");
@@ -2019,7 +2064,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  const activeFilterCount = (deptFilter!=="All"?1:0)+(stageFilter!=="All"?1:0)+(builderFilter!=="All"?1:0)+(countryFilter!=="All"?1:0)+(tierFilter!=="All"?1:0);
+  const activeFilterCount = (deptFilter!=="All"?1:0)+(stageFilter!=="All"?1:0)+(builderFilter!=="All"?1:0)+(countryFilter!=="All"?1:0)+(tierFilter!=="All"?1:0)+(statusFilter!=="All"?1:0);
 
   const filteredBase = projects.filter(p => {
     const q = search.toLowerCase();
@@ -2028,7 +2073,8 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
     const mc = capFilter === "All" || p.capability === capFilter;
     const mb = builderFilter === "All" || p.builder === builderFilter;
     const mct = countryFilter === "All" || p.country === countryFilter;
-    return stageFilter === "seed" ? false : ms && md && mc && mb && mct && (stageFilter==="All" || p.stage===stageFilter);
+    const mst = statusFilter === "All" || (p.lifecycleStatus||"active") === statusFilter;
+    return stageFilter === "seed" ? false : ms && md && mc && mb && mct && mst && (stageFilter==="All" || p.stage===stageFilter);
   });
 
   const filtered = tierFilter === "All" ? filteredBase : filteredBase.filter(p =>
@@ -2140,7 +2186,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
                 <span style={{fontFamily:FF,fontSize:12,fontWeight:700,color:C.mushroom700}}>Filter projects</span>
                 {activeFilterCount>0&&(
-                  <button onClick={()=>{setDeptFilter("All");setCapFilter("All");setStageFilter("All");setBuilderFilter("All");setCountryFilter("All");setTierFilter("All");}} style={{background:"none",border:"none",cursor:"pointer",fontFamily:FF,fontSize:11,color:C.tomato500,fontWeight:600}}>Clear all</button>
+                  <button onClick={()=>{setDeptFilter("All");setCapFilter("All");setStageFilter("All");setBuilderFilter("All");setCountryFilter("All");setTierFilter("All");setStatusFilter("All");}} style={{background:"none",border:"none",cursor:"pointer",fontFamily:FF,fontSize:11,color:C.tomato500,fontWeight:600}}>Clear all</button>
                 )}
               </div>
 
@@ -2174,6 +2220,16 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
                 </div>
               </div>
 
+              {/* Status */}
+              <div style={{marginTop:14}}>
+                <div style={{fontFamily:FF,fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:0.8,color:C.mushroom400,marginBottom:8}}>Status</div>
+                <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+                  {["All",...LIFECYCLE_STATUSES].map(s=>(
+                    <Chip key={s} label={s==="All"?"All":STATUS_LABELS[s]} active={statusFilter===s} onClick={()=>setStatusFilter(s)}/>
+                  ))}
+                </div>
+              </div>
+
               {/* Country */}
               <div style={{marginTop:14}}>
                 <div style={{fontFamily:FF,fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:0.8,color:C.mushroom400,marginBottom:8}}>Country</div>
@@ -2201,6 +2257,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
             {builderFilter!=="All"&&<ActiveFilterChip label={builderFilter} onRemove={()=>setBuilderFilter("All")}/>}
             {countryFilter!=="All"&&<ActiveFilterChip label={COUNTRY_NAME[countryFilter]} onRemove={()=>setCountryFilter("All")} icon={<FlagSVG country={countryFilter} w={14} h={10}/>}/>}
             {tierFilter!=="All"&&<ActiveFilterChip label={tierFilter===0?"Unclassified":`Tier ${tierFilter}`} onRemove={()=>setTierFilter("All")}/>}
+            {statusFilter!=="All"&&<ActiveFilterChip label={STATUS_LABELS[statusFilter]} onRemove={()=>setStatusFilter("All")}/>}
           </div>
         )}
 
@@ -2277,6 +2334,7 @@ const GardenHub = ({projects, wishes, selected, setSelected, authUser, onMoveSta
                 >
                   {/* Stage + tier badges — top-right corner */}
                   <div style={{position:"absolute",top:14,right:14,display:"flex",gap:4,alignItems:"center"}}>
+                    {p.lifecycleStatus&&p.lifecycleStatus!=="active"&&<StatusBadge status={p.lifecycleStatus}/>}
                     {p.tier!==null&&p.tier!==undefined&&<TierBadge tier={p.tier}/>}
                     <span style={{display:"inline-flex",alignItems:"center",gap:4,padding:"2px 8px",borderRadius:DS.radius.full,background:sc.bg,color:sc.text,border:"0.5px solid "+sc.border,fontFamily:FF,fontSize:10,fontWeight:600,whiteSpace:"nowrap"}}>
                       <span style={{width:6,height:6,borderRadius:"50%",background:sc.dot,flexShrink:0}}/>
@@ -3579,7 +3637,7 @@ function ReleaseGateBanner({ project, authUser, onSubmitReleaseReview, onRelease
 }
 
 // ── Detail Panel ──────────────────────────────────────────────────────────────
-const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,onEdit,onSubmitToNursery,onWithdrawFromNursery,onApproveProject,onNeedsRework,onMarkNotificationsRead,onToggleInterested,onViewDetail,onMoveStage,onSubmitReleaseReview,onReleaseReviewAction,onRequestDeletion,pendingDeleteIds}) => {
+const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,onEdit,onSubmitToNursery,onWithdrawFromNursery,onApproveProject,onNeedsRework,onMarkNotificationsRead,onToggleInterested,onViewDetail,onMoveStage,onSubmitReleaseReview,onReleaseReviewAction,onRequestDeletion,onChangeStatus,pendingDeleteIds}) => {
   const [noteText,setNoteText] = useState("");
   const interestedUsers = project.interestedUsers || [];
   const isInterested    = authUser ? interestedUsers.includes(authUser.email) : false;
@@ -3971,6 +4029,11 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
           </>);
         })()}
 
+        <div style={{marginBottom:16}}>
+          <div style={{fontFamily:FF,fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,color:C.mushroom500,marginBottom:8}}>Status</div>
+          <StatusControl project={project} authUser={authUser} onChangeStatus={onChangeStatus}/>
+        </div>
+
         <div>
           <div style={{fontFamily:FF,fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,color:C.mushroom500,marginBottom:8,display:"flex",alignItems:"center",gap:5}}>
             <IcoNote size={13} color={C.mushroom400}/> Comments
@@ -4025,7 +4088,7 @@ const DetailPanel = ({project,allProjects,onClose,onNote,setSelected,authUser,on
 // ── Project Detail Page ───────────────────────────────────────────────────────
 const ProjectDetailPage = ({
   project, allProjects, authUser,
-  onBack, onNote, onUpdateProject, onViewRelated,
+  onBack, onNote, onUpdateProject, onViewRelated, onChangeStatus,
   onSubmitToNursery, onWithdrawFromNursery,
   onApproveProject, onNeedsRework,
   onMarkNotificationsRead, onToggleInterested, onSaveClassification, onCreateDevopsRequest,
@@ -5362,6 +5425,12 @@ const ProjectDetailPage = ({
                         );
                       })}
                     </div>
+                  </div>
+
+                  {/* Status */}
+                  <div style={sCard}>
+                    <div style={sTitle}>Status</div>
+                    <StatusControl project={project} authUser={authUser} onChangeStatus={onChangeStatus}/>
                   </div>
 
                   {/* Tier classification */}
@@ -10275,6 +10344,18 @@ export default function SproutAIGarden() {
     logActivity("stage_moved", project.name, { project_id: String(project.id), from_stage: project.stage, to_stage: next });
   };
 
+  // Lifecycle status change (separate from stage). Builder or Admin only; logged.
+  const handleChangeStatus = (project, next) => {
+    if (!authUser || (authUser.email !== project.builderEmail && !authUser.isAdmin)) return;
+    if (!LIFECYCLE_STATUSES.includes(next)) return;
+    const current = project.lifecycleStatus || DEFAULT_STATUS;
+    if (next === current) return;
+    setProjects(prev => prev.map(p => p.id === project.id ? {...p, lifecycleStatus: next, lastUpdated: 0} : p));
+    supabase.from("projects").update({ lifecycle_status: next, last_updated: new Date().toISOString() }).eq("id", project.id)
+      .then(({ error }) => { if (error) console.error("handleChangeStatus:", error); });
+    logActivity("status_changed", project.name, { project_id: String(project.id), from_stage: current, to_stage: next });
+  };
+
   // ── Release Review handlers ────────────────────────────────────────────────
   const handleSubmitReleaseReview = async (project) => {
     const now = new Date().toISOString();
@@ -10914,6 +10995,7 @@ export default function SproutAIGarden() {
               onSyncJiraTickets={handleSyncJiraTickets}
               devopsRequests={devopsRequests.filter(r=>String(r.projectId)===String(detailProject.id))}
               onMoveStage={handleMoveStage}
+              onChangeStatus={handleChangeStatus}
               onSubmitReleaseReview={handleSubmitReleaseReview}
               onReleaseReviewAction={handleReleaseReviewAction}
               onRequestDeletion={(entity,type)=>setDeleteReqModal({entity,entityType:type})}
@@ -10935,6 +11017,7 @@ export default function SproutAIGarden() {
             onToggleInterested={handleToggleInterested}
             onViewDetail={p=>{setDetailProject(p);setSelected(null);setView("project-detail");}}
             onMoveStage={handleMoveStage}
+            onChangeStatus={handleChangeStatus}
             onSubmitReleaseReview={handleSubmitReleaseReview}
             onReleaseReviewAction={handleReleaseReviewAction}
             onRequestDeletion={(entity,type)=>setDeleteReqModal({entity,entityType:type})}
