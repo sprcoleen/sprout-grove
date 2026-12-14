@@ -89,7 +89,7 @@ export function Dashboard({ ctx }) {
           </Table>
         </div>
         <Card>
-          <H2 right={(ctx.isSecops || ctx.isDpo || ctx.isLead) && <span onClick={() => ctx.go("findings")} style={{ fontSize: 12, fontWeight: 600, color: C.kangkong600, cursor: "pointer" }}>Open findings →</span>}>Findings</H2>
+          <H2 right={(ctx.isSecops || ctx.isLead) && <span onClick={() => ctx.go("findings")} style={{ fontSize: 12, fontWeight: 600, color: C.kangkong600, cursor: "pointer" }}>Open findings →</span>}>Findings</H2>
           {[[open.length, "open findings"], [open.filter(f => f.impact === "critical").length, "open critical findings, including ones to confirm"],
             [open.filter(f => !f.confirmed).length, "waiting for SecOps to confirm (no fix-by date yet)"], [fs.filter(isOverdue).length, "past their fix-by date"],
             [fs.filter(f => f.status === "Fixed – awaiting SecOps").length, "fixed by the owner, waiting for SecOps to verify"]].map(([n, label], i) => (
@@ -97,7 +97,7 @@ export function Dashboard({ ctx }) {
               <span style={{ width: 34, fontSize: 20, fontWeight: 700 }}>{n}</span><span style={{ fontSize: 13, color: C.mushroom800 }}>{label}</span>
             </div>
           ))}
-          {!(ctx.isSecops || ctx.isDpo) && <Muted style={{ fontSize: 12, display: "block", marginTop: 8 }}>Counts cover only the apps whose findings you can see.</Muted>}
+          {!ctx.isSecops && <Muted style={{ fontSize: 12, display: "block", marginTop: 8 }}>Counts cover only the apps whose findings you can see.</Muted>}
         </Card>
       </div>
     </>

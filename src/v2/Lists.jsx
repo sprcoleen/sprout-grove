@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { DS, C, FF } from "./tokens.js";
-import { PRIORITIES, STATUS, CHECK_NAMES, SLA_LABEL, fmtDate, isOpen, isOverdue, fnum } from "./mock.js";
-import { Badge, Btn, Card, H1, Muted, Mono, Select, Input, Table, Row, td, StatusBadge, Deadline, AppStatus, DL } from "./ui.jsx";
-import { FindingCard } from "./OwnerViews.jsx";
+import { PRIORITIES, STATUS, CHECK_NAMES, SLA_LABEL, fmtDate, isOpen, isOverdue, fnum, fcat, CATEGORIES } from "./mock.js";
+import { Badge, Btn, Card, H1, Muted, Mono, Select, Input, Table, Row, td, StatusBadge, Deadline, AppStatus, DL, H2 } from "./ui.jsx";
+import { FindingCard, ChangeLog } from "./OwnerViews.jsx";
 
 // The two register-wide lists, laid out as in Grove Lite: a filter card, a count, then one table.
 const SEV = ["critical", "high", "medium", "low", "none"];
@@ -82,19 +82,19 @@ export function Register({ ctx }) {
 
 // ── Findings ──────────────────────────────────────────────────────────────────
 export function FindingsView({ ctx }) {
-  const init = { team: "All teams", app: "All apps", owner: "All owners", sev: "All", status: "Open", result: "All", review: "All", q: "", overdue: false, dpo: ctx.isDpo };
+  const init = { team: "All teams", app: "All apps", owner: "All owners", sev: "All", status: "Open", result: "All", review: "All", q: "", overdue: false, cat: "All" };
   const [v, setV] = useState(init);
   const set = (k) => (x) => setV(s => ({ ...s, [k]: x }));
   const all = ctx.findings.map(f => ({ f, a: ctx.appById(f.appId) })).filter(x => x.a && ctx.canDetail(x.a));
   const statusOk = (f) => v.status === "All" || (v.status === "Open" ? isOpen(f) : v.status === "Closed" ? !isOpen(f) : f.status === v.status);
   const rows = all.filter(({ f, a }) => (v.team === "All teams" || a.team === v.team) && (v.app === "All apps" || a.id === v.app) && (v.owner === "All owners" || a.owner === v.owner) &&
     (v.sev === "All" || SEV_LABEL[f.impact] === v.sev) && statusOk(f) && (v.result === "All" || RESULT[f.result] === v.result) &&
-    (v.review === "All" || (v.review === "Awaiting SecOps" ? isOpen(f) && !f.confirmed : f.confirmed)) && (!v.overdue || isOverdue(f)) && (!v.dpo || f.dpo) &&
+    (v.review === "All" || (v.review === "Awaiting SecOps" ? isOpen(f) && !f.confirmed : f.confirmed)) && (!v.overdue || isOverdue(f)) && (v.cat === "All" || fcat(f) === v.cat) &&
     (!v.q || f.title.toLowerCase().includes(v.q.toLowerCase())))
     .sort((x, y) => SEV.indexOf(x.f.impact) - SEV.indexOf(y.f.impact) || x.f.num - y.f.num);
-  const doExport = () => exportCsv("grove-findings.csv", ["ID", "App ID", "App", "Check", "Severity", "Result", "Finding", "DPO", "Status", "Fix by", "Fix-by confirmed"],
-    rows.map(({ f, a }) => [fnum(f), a.id, a.name, f.check, SEV_LABEL[f.impact], RESULT[f.result], f.title, f.dpo ? "yes" : "", f.status, f.deadline || "", f.confirmed ? "yes" : "no"]));
-  const scope = ctx.isSecops || ctx.isDpo ? "Problems found by self-checks, across every app." : ctx.isLead ? `Problems found by self-checks on ${ctx.me.team} apps.` : "Problems found by self-checks on your apps.";
+  const doExport = () => exportCsv("grove-findings.csv", ["ID", "App ID", "App", "Check", "Severity", "Result", "Finding", "Category", "Status", "Fix by", "Fix-by confirmed"],
+    rows.map(({ f, a }) => [fnum(f), a.id, a.name, f.check, SEV_LABEL[f.impact], RESULT[f.result], f.title, fcat(f), f.status, f.deadline || "", f.confirmed ? "yes" : "no"]));
+  const scope = ctx.isSecops ? "Problems found by self-checks, across every app." : ctx.isLead && ctx.me.teams.length ? `Problems found by self-checks on ${ctx.me.teams.join(", ")} apps.` : "Problems found by self-checks on your apps.";
   return (
     <>
       <H1 sub={scope} right={<ExportBtn onClick={doExport} />}>Findings</H1>
@@ -102,13 +102,14 @@ export function FindingsView({ ctx }) {
         <Filter label="Team" width={120}><Select value={v.team} onChange={set("team")} options={["All teams", ...uniq(all.map(x => x.a.team))]} /></Filter>
         <Filter label="App" width={120}><Select value={v.app} onChange={set("app")} options={["All apps", ...uniq(all.map(x => x.a.id))]} /></Filter>
         <Filter label="Owner" width={170}><Select value={v.owner} onChange={set("owner")} options={["All owners", ...uniq(all.map(x => x.a.owner))]} /></Filter>
+        <Filter label="Category" width={105}><Select value={v.cat} onChange={set("cat")} options={["All", ...CATEGORIES]} /></Filter>
         <Filter label="Severity" width={105}><Select value={v.sev} onChange={set("sev")} options={["All", ...SEV.map(s => SEV_LABEL[s])]} /></Filter>
         <Filter label="Status" width={190}><Select value={v.status} onChange={set("status")} options={["All", "Open", "Fixing", "Fixed – awaiting SecOps", "Not reproduced on re-run", "Verified", "Risk accepted", "Closed"]} /></Filter>
         <Filter label="Result" width={110}><Select value={v.result} onChange={set("result")} options={["All", ...Object.values(RESULT)]} /></Filter>
         <Filter label="SecOps review" width={160}><Select value={v.review} onChange={set("review")} options={["All", "Awaiting SecOps", "Fix-by confirmed"]} /></Filter>
         <Filter label="Search" width={170}><Input value={v.q} onChange={set("q")} placeholder="Words in the finding" /></Filter>
-        <Tick label="Overdue" on={v.overdue} set={set("overdue")} /><Tick label="[DPO] only" on={v.dpo} set={set("dpo")} />
-        <Btn onClick={() => setV({ ...init, dpo: false })}>Clear</Btn>
+        <Tick label="Overdue" on={v.overdue} set={set("overdue")} />
+        <Btn onClick={() => setV(init)}>Clear</Btn>
       </FilterCard>
       <Muted style={{ display: "block", marginBottom: 8 }}>{rows.length} finding{rows.length === 1 ? "" : "s"}</Muted>
       <Table head={["ID", "App", "Check", "Severity", "Result", "Finding", "Status", "Fix by"]} empty={rows.length ? null : "No findings match."}>
@@ -119,7 +120,7 @@ export function FindingsView({ ctx }) {
             <td style={{ ...td, verticalAlign: "top" }} title={CHECK_NAMES[f.check]}>{f.check}</td>
             <td style={{ ...td, verticalAlign: "top" }}><SeverityCell f={f} /></td>
             <td style={{ ...td, verticalAlign: "top" }}>{RESULT[f.result]}</td>
-            <td style={{ ...td, verticalAlign: "top" }}>{f.title} {f.dpo && <Tag>[DPO]</Tag>}</td>
+            <td style={{ ...td, verticalAlign: "top" }}>{f.title} {f.dpo && <Tag>DPO</Tag>} {f.manual && <Tag>Added by SecOps</Tag>}</td>
             <td style={{ ...td, verticalAlign: "top" }}>{f.status === "Open" ? "Open" : <StatusBadge s={f.status} />}</td>
             <td style={{ ...td, verticalAlign: "top" }}>{f.result === "note" ? <Muted style={{ fontSize: 12 }}>—</Muted> : <Deadline f={f} />}</td>
           </Row>
@@ -133,7 +134,7 @@ export function FindingsView({ ctx }) {
 export function FindingPage({ ctx, nav }) {
   const f = ctx.findings.find(x => x.id === nav.findingId);
   const app = f && ctx.appById(f.appId);
-  if (!f || !app || !ctx.canDetail(app)) return <><H1>Finding</H1><Muted>This finding isn't available to you. Findings are shown only to the app's owner, backup, team lead, SecOps and the DPO.</Muted></>;
+  if (!f || !app || !ctx.canDetail(app)) return <><H1>Finding</H1><Muted>This finding isn't available to you. Findings are shown only to the app's owner, backup, team lead and SecOps.</Muted></>;
   const sc = (id) => ctx.allSc(app.id).find(s => s.id === id);
   const first = sc(f.firstSeen), last = sc(f.lastSeen), latest = ctx.scFor(app.id);
   const fixBy = !f.deadline ? "No fix-by date" : !isOpen(f) ? fmtDate(f.deadline) : f.confirmed ? `${fmtDate(f.deadline)}, confirmed by SecOps${isOverdue(f) ? " · overdue" : ""}` : "Set when SecOps confirms";
@@ -149,15 +150,23 @@ export function FindingPage({ ctx, nav }) {
             ["Impact", f.result === "note" ? "Note only" : `${cap(f.impact)}${f.ifConfirmed ? ", if confirmed" : ""}`], ["Status", <StatusBadge s={f.status} />],
           ]} />
           <DL items={[
-            ["First found", first ? fmtDate(first.runDate) : "—"],
-            ["Last seen in a check", last ? `${fmtDate(last.runDate)}${latest && last.id !== latest.id ? " · not in the latest check" : ""}` : "—"],
+            ["First found", f.manual ? `${fmtDate(f.addedOn)} · added by SecOps (${f.addedBy})` : first ? fmtDate(first.runDate) : "—"],
+            ["Last seen in a check", f.manual ? "Not from a self-check" : last ? `${fmtDate(last.runDate)}${latest && last.id !== latest.id ? " · not in the latest check" : ""}` : "—"],
             ["Fix by", fixBy],
-            f.deadline && ["Fix-by from report date (reference)", `${fmtDate(f.deadline)} · ${SLA_LABEL[f.impact]}`],
-            ["Report file", <Mono>{last ? last.file : "—"}</Mono>],
+            f.deadline && !f.manual && ["Fix-by from report date (reference)", `${fmtDate(f.deadline)} · ${SLA_LABEL[f.impact]}`],
+            !f.manual && ["Report file", <Mono>{last ? last.file : "—"}</Mono>],
           ].filter(Boolean)} />
         </div>
       </Card>
       <FindingCard ctx={ctx} f={f} page />
+      <Card style={{ marginTop: 14 }}>
+        <H2>Record <Muted style={{ fontSize: 12, fontWeight: 400 }}>filled in by Grove, can't be edited</Muted></H2>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 32px", marginBottom: 12 }}>
+          <DL items={[["Created by", f.createdBy ? `${f.createdBy}${f.manual ? " (added by hand)" : " (uploaded the report)"}` : "—"], ["Created on", f.createdOn ? `${fmtDate(f.createdOn)}${f.createdAt ? ", " + f.createdAt : ""}` : "—"]]} />
+          <DL items={[["Last changed by", f.updatedBy || "—"], ["Last changed on", f.updatedOn ? `${fmtDate(f.updatedOn)}${f.updatedAt ? ", " + f.updatedAt : ""}` : "—"]]} />
+        </div>
+        <ChangeLog rows={ctx.activity.filter(a => a.findingId === f.id).slice().reverse()} />
+      </Card>
     </>
   );
 }

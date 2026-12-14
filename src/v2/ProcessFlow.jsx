@@ -7,7 +7,6 @@ const LANES = [
   { id: "owner",  label: "App owner", sub: "you",                 color: C.kangkong500,  bg: C.kangkong50 },
   { id: "grove",  label: "Grove",     sub: "automatic",           color: C.mushroom600,  bg: C.mushroom100 },
   { id: "secops", label: "SecOps",    sub: "Technology Operations", color: C.blueberry500, bg: C.blueberry100 },
-  { id: "dpo",    label: "DPO",       sub: "Legal & Data Protection", color: C.ubas500,   bg: C.ubas100 },
 ];
 const STAGES = ["Register", "Self-check", "Results", "Review", "Fix", "Approved list"];
 const STEPS = [
@@ -16,9 +15,9 @@ const STEPS = [
   { n: 3,  lane: "secops", col: 1, text: <>Confirms the priority: Critical, High, Standard or Retire.</> },
   { n: 4,  lane: "owner",  col: 2, text: <>Critical and High apps: run the self-check in Claude (30–45 min), then upload the report.</> },
   { n: 5,  lane: "grove",  col: 3, text: <>Checks the file, shows the suggested verdict, and lists findings with fix-by dates.</>,
-    urgent: <>Data open without sign-in? Alerts SecOps at once, and the DPO if it's personal data.</> },
+    urgent: <>Data open without sign-in? Alerts SecOps at once. If it's personal data, it is also a DPO finding.</> },
   { n: 6,  lane: "secops", col: 4, text: <>Reviews the report and records the decision.</> },
-  { n: 7,  lane: "dpo",    col: 4, text: <>Decides the [DPO] privacy items. Possible breach: decides within 72 hours.</> },
+  { n: 7,  lane: "secops", col: 4, text: <>Decides the DPO (privacy) findings, all treated as critical. Possible breach: decides within 72 hours.</> },
   { n: 8,  lane: "owner",  col: 5, text: <>Fixes each finding by its date. Sets status to <b>Fixing</b>, then <b>Fixed</b>.</> },
   { n: 9,  lane: "secops", col: 5, text: <>Verifies each fix, or accepts the risk.</> },
   { n: 10, lane: "grove",  col: 6, text: <>Shows approved apps on the <b>Approved list</b>.</> },
@@ -86,7 +85,7 @@ export default function ProcessFlow() {
           {[
             ["Approved", C.kangkong500, ["On the approved list", "Nothing more to do"]],
             ["Approved + fix-by", C.mango500, ["On the approved list", "Fix the listed items by their dates", "SecOps verifies"]],
-            ["Excluded (fixes required)", C.tomato500, ["Off the list", "Fix the Blockers", "Run the check again", "Back to review"]],
+            ["Fixes required", C.tomato500, ["Off the list", "Fix the Blockers", "Run the check again", "Back to review"]],
           ].map(([status, color, path]) => (
             <div key={status} style={{ border: `1px solid ${C.mushroom200}`, borderLeft: `4px solid ${color}`, borderRadius: DS.radius.md, padding: "10px 12px" }}>
               <ReviewBadge s={status} />

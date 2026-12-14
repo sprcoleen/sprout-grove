@@ -34,7 +34,7 @@ export function ReviewQueue({ ctx }) {
         <Banner key={a.id} tone="danger" title={`URGENT · ${a.id} ${a.name}: data reachable without sign-in`}
           right={<button onClick={() => ctx.go("app", { appId: a.id })} style={{ fontFamily: FF, fontSize: 13, fontWeight: 600, background: C.tomato500, color: C.white, border: "none", borderRadius: DS.radius.md, padding: "8px 14px", cursor: "pointer", whiteSpace: "nowrap" }}>Open</button>}>
           Reported {fmtDate(sc.uploadedOn)}. Behind sign-in or offline by {fmtDate(addDays(sc.uploadedOn, 2))}{addDays(sc.uploadedOn, 2) < TODAY ? " — passed" : ""}.
-          {sc.pd?.exposure && <> Personal data of {sc.pd.exposure.approx_people} people; the DPO was notified. NPC 72-hour window ends {fmtDate(addDays(sc.uploadedOn, 3))}.</>}
+          {sc.pd?.exposure && <> Personal data of {sc.pd.exposure.approx_people} people, so this is also a DPO finding. NPC 72-hour window ends {fmtDate(addDays(sc.uploadedOn, 3))}.</>}
         </Banner>
       ))}
       <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
@@ -46,10 +46,10 @@ export function ReviewQueue({ ctx }) {
       <H2>Waiting for a decision</H2>
       <QueueTable rows={waiting} empty="Nothing is waiting." />
       <H2 style={{ marginTop: 28 }}>Fixes to verify</H2>
-      <Table head={["ID", "Finding", "Result", "Status", "Fix by", "Latest note"]} empty={toVerify.length ? null : "No fixes are waiting for you."}>
+      <Table head={["ID", "App", "Finding", "Result", "Status", "Fix by", "Latest comment"]} empty={toVerify.length ? null : "No fixes are waiting for you."}>
         {toVerify.map(f => (
-          <Row key={f.id} onClick={() => ctx.go("app", { appId: f.appId, tab: "findings" })}>
-            <td style={td}><AppId id={f.appId} /></td><td style={{ ...td, fontWeight: 600 }}>{f.title}</td><td style={td}><ResultBadge r={f.result} /></td>
+          <Row key={f.id} onClick={() => ctx.go("finding", { findingId: f.id })}>
+            <td style={{ ...td, fontWeight: 700, whiteSpace: "nowrap" }}>{fnum(f)}</td><td style={td}><AppId id={f.appId} /></td><td style={{ ...td, fontWeight: 600 }}>{f.title}</td><td style={td}><ResultBadge r={f.result} /></td>
             <td style={td}><StatusBadge s={f.status} /></td><td style={td}><Deadline f={f} /></td><td style={{ ...td, color: C.mushroom700, fontSize: 12 }}>{f.notes.slice(-1)[0]?.text}</td>
           </Row>
         ))}
@@ -73,7 +73,7 @@ export function DpoView({ ctx }) {
   const abroad = maps.filter(x => [...(x.sc.pd.stores || []).map(s => s.region), ...(x.sc.pd.recipients || []).map(r => r.country)].some(r => r && !/philippines|not shown/i.test(r)));
   return (
     <>
-      <H1 sub="Privacy and compliance items from the self-checks: [DPO] findings, and where each app's personal data goes.">DPO</H1>
+      <H1 sub="Privacy and compliance items from the self-checks: DPO findings (all critical), and where each app's personal data goes.">DPO</H1>
       {exposed.map(({ a, sc }) => (
         <Banner key={a.id} tone="danger" title={`Possible breach · ${a.id} ${a.name}`}>
           <DL items={[["What was reachable", sc.pd.exposure.kinds], ["About how many people", sc.pd.exposure.approx_people], ["Since", fmtDate(sc.pd.exposure.since)],
@@ -82,21 +82,22 @@ export function DpoView({ ctx }) {
         </Banner>
       ))}
       <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
-        <Stat label="[DPO] findings waiting" value={dpoF.filter(f => f.dpoDecision === "Pending").length} tone="pending" />
+        <Stat label="DPO findings waiting" value={dpoF.filter(f => f.dpoDecision === "Pending").length} tone="pending" />
         <Stat label="Apps with sensitive data" value={maps.filter(x => x.sc.pd.level === "sensitive").length} />
         <Stat label="Data outside the Philippines" value={abroad.length} sub="cross-border transfer" />
         <Stat label="Not reviewed by Legal / DPO" value={maps.filter(x => x.sc.pd.dpo_reviewed !== "yes").length} />
       </div>
-      <H2>[DPO] findings</H2>
-      <Table head={["ID", "Finding", "Rule", "Result", "Owner's status", "Your decision"]} empty={dpoF.length ? null : "None."}>
+      <H2>DPO findings</H2>
+      <Table head={["ID", "App", "Finding", "Rule", "Result", "Owner's status", "DPO decision"]} empty={dpoF.length ? null : "None."}>
         {dpoF.map(f => (
           <Row key={f.id}>
-            <td style={td}><span style={{ cursor: "pointer" }} onClick={() => ctx.go("app", { appId: f.appId, tab: "findings" })}><AppId id={f.appId} /></span></td>
-            <td style={{ ...td, fontWeight: 600, maxWidth: 300, cursor: "pointer" }} onClick={() => ctx.go("app", { appId: f.appId, tab: "findings" })}>{f.title}</td>
+            <td style={{ ...td, fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer" }} onClick={() => ctx.go("finding", { findingId: f.id })}>{fnum(f)}</td>
+            <td style={td}><span style={{ cursor: "pointer" }} onClick={() => ctx.go("app", { appId: f.appId })}><AppId id={f.appId} /></span></td>
+            <td style={{ ...td, fontWeight: 600, maxWidth: 300, cursor: "pointer" }} onClick={() => ctx.go("finding", { findingId: f.id })}>{f.title}</td>
             <td style={{ ...td, fontSize: 12, color: C.mushroom700, maxWidth: 260 }}>{f.rule}</td>
             <td style={td}><ResultBadge r={f.result} /></td>
             <td style={td}>{f.result === "note" ? <Muted style={{ fontSize: 12 }}>—</Muted> : <StatusBadge s={f.status} />}</td>
-            <td style={{ ...td, width: 170 }}>{ctx.isDpo ? <Select value={f.dpoDecision} options={DPO_DECISIONS} onChange={v => ctx.actions.setDpoDecision(f, v)} /> : <Badge label={f.dpoDecision} tone={f.dpoDecision === "Cleared" ? "success" : "neutral"} />}</td>
+            <td style={{ ...td, width: 170 }}><Badge label={f.dpoDecision} tone={f.dpoDecision === "Cleared" ? "success" : f.dpoDecision === "Pending" ? "neutral" : "pending"} /> <span onClick={() => ctx.go("finding", { findingId: f.id })} style={{ fontSize: 12, fontWeight: 600, color: C.kangkong600, cursor: "pointer", marginLeft: 6 }}>Change</span></td>
           </Row>
         ))}
       </Table>

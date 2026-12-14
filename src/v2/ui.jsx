@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { DS, C, FF, MONO } from "./tokens.js";
 import { fmtDate, isOverdue, isOpen, TODAY, daysBetween, STATUS } from "./mock.js";
 
@@ -60,6 +60,22 @@ export const H2 = ({ children, right, style }) => (
   </div>
 );
 export const Label = ({ children }) => <div style={{ fontFamily: FF, fontSize: 11, fontWeight: 600, color: C.mushroom500, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 3 }}>{children}</div>;
+// Tells the app a form has unsaved changes, so leaving it asks first.
+export function useUnsaved(ctx, on) {
+  const id = useId();
+  useEffect(() => { ctx.unsaved(id, !!on); return () => ctx.unsaved(id, false); }, [on]);
+}
+// An "i" beside a field name. Hovering it, or tabbing to it, shows what the field means.
+export function Info({ text }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span tabIndex={0} role="img" aria-label={typeof text === "string" ? text : "More about this field"} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+      style={{ position: "relative", display: "inline-flex", verticalAlign: "middle", marginLeft: 5, cursor: "help", outline: "none" }}>
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill={open ? C.blueberry100 : "none"} stroke={open ? C.blueberry500 : C.mushroom400} strokeWidth="1.3" /><circle cx="8" cy="4.8" r="0.9" fill={open ? C.blueberry500 : C.mushroom500} /><path d="M8 7.2v4.3" stroke={open ? C.blueberry500 : C.mushroom500} strokeWidth="1.5" strokeLinecap="round" /></svg>
+      {open && <span style={{ position: "absolute", left: -6, bottom: "calc(100% + 6px)", zIndex: 20, width: 240, background: C.mushroom900, color: C.white, fontFamily: FF, fontSize: 12, fontWeight: 400, lineHeight: 1.45, letterSpacing: 0, textTransform: "none", padding: "8px 10px", borderRadius: DS.radius.md, boxShadow: DS.shadow.md }}>{text}</span>}
+    </span>
+  );
+}
 export const Muted = ({ children, style }) => <span style={{ fontFamily: FF, fontSize: 13, color: C.mushroom600, ...style }}>{children}</span>;
 export const Mono = ({ children, style }) => <span style={{ fontFamily: MONO, fontSize: 12, color: C.mushroom800, ...style }}>{children}</span>;
 
@@ -144,7 +160,7 @@ export const Stat = ({ label, value, tone, sub }) => (
 // ── Domain chips ──────────────────────────────────────────────────────────────
 export const AppId = ({ id }) => <span style={{ fontFamily: MONO, fontSize: 12, fontWeight: 500, color: C.mushroom700, background: C.mushroom100, borderRadius: DS.radius.sm, padding: "2px 6px", whiteSpace: "nowrap" }}>{id}</span>;
 export const PriorityBadge = ({ p }) => <Badge label={p} tone={{ Critical: "danger", High: "warn" }[p] || "neutral"} />;
-export const ReviewBadge = ({ s }) => <Badge dot label={s} tone={{ "Approved": "success", "Approved + fix-by": "pending", "Excluded (fixes required)": "danger", "In review": "info" }[s] || "neutral"} />;
+export const ReviewBadge = ({ s }) => <Badge dot label={s} tone={{ "Approved": "success", "Approved + fix-by": "pending", "Fixes required": "danger", "In review": "info" }[s] || "neutral"} />;
 const VERDICT = { exclude: ["Exclude: fix before approval", "danger"], secops_review: ["SecOps review needed", "accent"], approve_with_fix_by: ["Approve with fix-by date", "pending"], no_issues: ["No issues found", "success"] };
 export const VerdictBadge = ({ sc, size }) => sc ? (
   <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>

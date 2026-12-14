@@ -1,12 +1,12 @@
 import React, { useState } from "react";
-import { C } from "./tokens.js";
-import { TODAY, IMPORT_ROWS, fmtDate, isUnconfirmed } from "./mock.js";
-import { Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Tabs, Banner, Table, Row, td, AppId, PriorityBadge } from "./ui.jsx";
+import { C, DS, FF } from "./tokens.js";
+import { TODAY, IMPORT_ROWS, fmtDate, isUnconfirmed, emailOf } from "./mock.js";
+import { Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Tabs, Banner, Table, Row, td, AppId, PriorityBadge, useUnsaved } from "./ui.jsx";
+import { ChangeLog } from "./OwnerViews.jsx";
 
-const ROLE_TONE = { SecOps: "info", DPO: "accent", "Team lead": "success", Admin: "neutral" };
+const ROLE_TONE = { SecOps: "info", "Team lead": "success", Admin: "neutral" };
 const ROLE_CAN = {
-  SecOps: "Sets priority, reviews reports, records decisions, verifies fixes, manages cycles and the check file.",
-  DPO: "Sees [DPO] findings and personal data maps; records a decision on each.",
+  SecOps: "Sets priority, reviews reports, records decisions, verifies fixes, decides the DPO (privacy) findings, manages cycles and the check file.",
   "Team lead": "Sees and edits every app in their team, including findings; can change who owns an app.",
   Admin: "Manages roles, teams, cycles, the check file and imports. Cannot see reports or finding detail.",
 };
@@ -19,61 +19,140 @@ export function AdminView({ ctx }) {
   return (
     <>
       <H1 sub="Who can do what, the teams and their IDs, revalidation dates, the check file, and every upload attempt.">Admin</H1>
-      {!full && <Banner tone="info">You're here as <b>SecOps</b>: you can manage cycles and the check file. Roles, teams and imports are for Admins; you can read them.</Banner>}
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "roles", label: "Roles", count: ctx.roles.length }, { id: "teams", label: "Teams", count: ctx.teams.length }, { id: "cycles", label: "Cycles" },
-        { id: "check", label: "Check file" }, { id: "import", label: "Import" }, { id: "uploads", label: "Upload log", count: rejected || null }]} />
+      {!full && <Banner tone="info">You're here as <b>SecOps</b>: you can manage cycles and the check file. Users, teams and imports are for Admins; you can read them.</Banner>}
+      <Tabs value={tab} onChange={t => ctx.guard(() => setTab(t))} tabs={[{ id: "roles", label: "Users", count: allUsers(ctx).filter(r => !r.disabled).length }, { id: "teams", label: "Teams", count: ctx.teams.filter(t => !t.disabled).length }, { id: "cycles", label: "Cycles" },
+        { id: "check", label: "Check file" }, { id: "import", label: "Import" }, { id: "uploads", label: "Upload log", count: rejected || null }, { id: "changes", label: "Change log" }]} />
       {tab === "roles" && <RolesTab ctx={ctx} full={full} />}
       {tab === "teams" && <TeamsTab ctx={ctx} full={full} />}
       {tab === "cycles" && <CyclesTab ctx={ctx} />}
       {tab === "check" && <CheckFileTab ctx={ctx} />}
       {tab === "import" && <ImportTab ctx={ctx} full={full} />}
       {tab === "uploads" && <UploadsTab ctx={ctx} />}
+      {tab === "changes" && <><Muted style={{ display: "block", marginBottom: 12 }}>Every change to apps, findings, roles, teams, cycles and the check file. Grove records who and when automatically; nobody can edit or remove a row. Comment text and finding detail are not shown here.</Muted>
+        <ChangeLog showApp rows={ctx.activity.slice().reverse()} /></>}
     </>
   );
 }
 
+// Everyone Grove knows: people with a role, plus owners and backups named on apps.
+function allUsers(ctx) {
+  const named = [...new Set(ctx.apps.flatMap(a => [a.owner, a.backup]))].filter(n => n && !/@/.test(n) && !/^not (stated|confirmed)/i.test(n) && !ctx.roles.some(r => r.name === n));
+  return [...ctx.roles, ...named.sort().map(n => ({ name: n, email: emailOf(n), roles: [], teams: [] }))];
+}
+const ROLES = ["SecOps", "Team lead", "Admin"];
+const Tick = ({ on, label, onClick }) => (
+  <button aria-pressed={on} onClick={onClick} style={{ fontFamily: FF, fontSize: 12, fontWeight: on ? 600 : 400, padding: "4px 10px", marginRight: 4, marginBottom: 4, borderRadius: DS.radius.full, cursor: "pointer", transition: "all 0.15s",
+    border: `1px solid ${on ? C.kangkong500 : C.mushroom300}`, background: on ? C.kangkong50 : C.white, color: on ? C.kangkong700 : C.mushroom700 }}>{on ? "✓ " : ""}{label}</button>
+);
+// Pick any number of roles and, for a team lead, any number of teams.
+function RolePicker({ ctx, value, onChange }) {
+  const flip = (list, x) => list.includes(x) ? list.filter(y => y !== x) : [...list, x];
+  const teams = ctx.teams.filter(t => !t.disabled || value.teams.includes(t.code)).map(t => t.code);
+  return (
+    <div>
+      <div>{ROLES.map(r => <Tick key={r} label={r} on={value.roles.includes(r)} onClick={() => onChange({ ...value, roles: flip(value.roles, r) })} />)}</div>
+      {value.roles.includes("Team lead") && <div style={{ marginTop: 4 }}><Label>Leads these teams</Label>
+        {teams.map(t => <Tick key={t} label={t} on={value.teams.includes(t)} onClick={() => onChange({ ...value, teams: flip(value.teams, t) })} />)}</div>}
+    </div>
+  );
+}
+
 function RolesTab({ ctx, full }) {
-  const blank = { name: "", email: "", role: "Team lead", team: ctx.teams[0]?.code || "" };
+  const blank = { name: "", email: "", roles: [], teams: [] };
   const [f, setF] = useState(blank);
   const emailOk = /^[^@\s]+@(sprout\.ph|sproutsolutions\.io)$/.test(f.email);
+  const [edit, setEdit] = useState(null);   // { name, roles, teams } while one row is being edited
+  const [q, setQ] = useState("");
+  const users = allUsers(ctx);
+  const shown = users.filter(u => !q.trim() || (u.name + " " + u.email).toLowerCase().includes(q.trim().toLowerCase()));
+  const same = (a, b) => [...a].sort().join("|") === [...b].sort().join("|");
+  const exists = users.some(u => u.email === f.email || u.name.toLowerCase() === f.name.trim().toLowerCase());
+  useUnsaved(ctx, !!edit || !!(f.name.trim() || f.email));
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
       <div>
         {full && (
           <Card style={{ marginBottom: 14 }}>
-            <H2>Give someone a role</H2>
-            <div style={{ display: "grid", gridTemplateColumns: "1.200fr 1.500fr 1fr 0.800fr auto", gap: 10, alignItems: "end" }}>
+            <H2>Add a person</H2>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: 10, marginBottom: 10 }}>
               <div><Label>Name</Label><Input value={f.name} onChange={v => setF({ ...f, name: v })} /></div>
               <div><Label>Sprout email</Label><Input value={f.email} onChange={v => setF({ ...f, email: v.trim() })} placeholder="name@sprout.ph" /></div>
-              <div><Label>Role</Label><Select value={f.role} options={Object.keys(ROLE_CAN)} onChange={v => setF({ ...f, role: v })} /></div>
-              <div><Label>Team</Label><Select value={f.role === "Team lead" ? f.team : "—"} disabled={f.role !== "Team lead"} options={f.role === "Team lead" ? ctx.teams.map(t => t.code) : ["—"]} onChange={v => setF({ ...f, team: v })} /></div>
-              <Btn kind="primary" disabled={!f.name.trim() || !emailOk} onClick={() => ctx.actions.addRole({ ...f, team: f.role === "Team lead" ? f.team : "" }) && setF(blank)}>Add</Btn>
             </div>
-            {f.email && !emailOk && <Muted style={{ fontSize: 12, color: C.tomato600, display: "block", marginTop: 6 }}>Use a @sprout.ph or @sproutsolutions.io address.</Muted>}
+            <Label>Roles (pick any, or none)</Label>
+            <RolePicker ctx={ctx} value={f} onChange={setF} />
+            <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+              <Btn kind="primary" disabled={!f.name.trim() || !emailOk || exists || !f.roles.length} onClick={() => ctx.actions.saveUser({ name: f.name.trim(), email: f.email }, f) && setF(blank)}>Add</Btn>
+              <Btn disabled={!f.name && !f.email && !f.roles.length} onClick={() => setF(blank)}>Cancel</Btn>
+              {f.email && !emailOk && <Muted style={{ fontSize: 12, color: C.tomato600 }}>Use a @sprout.ph or @sproutsolutions.io address.</Muted>}
+              {exists && <Muted style={{ fontSize: 12, color: C.tomato600 }}>This person is already in the list. Edit their row instead.</Muted>}
+            </div>
           </Card>
         )}
-        <Table head={["Person", "Email", "Role", "Team", ""]}>
-          {ctx.roles.map((r, i) => (
-            <Row key={i}>
-              <td style={{ ...td, fontWeight: 600 }}>{r.name}</td><td style={td}><Mono>{r.email}</Mono></td>
-              <td style={td}><Badge label={r.role} tone={ROLE_TONE[r.role]} /></td><td style={td}>{r.team || <Muted style={{ fontSize: 12 }}>All</Muted>}</td>
-              <td style={{ ...td, textAlign: "right" }}>{full && r.name !== ctx.me.name && <Btn small kind="ghost" onClick={() => ctx.actions.removeRole(r)}>Remove</Btn>}</td>
+        <div style={{ marginBottom: 10 }}><Input value={q} onChange={setQ} placeholder="Search people by name or email" /></div>
+        <Table head={["Person", "Roles", "Status", ""]}>
+          {shown.map(u => {
+            const mine = u.name === ctx.me.name, editing = edit && edit.name === u.name, dim = { opacity: u.disabled ? 0.55 : 1 };
+            return (
+            <Row key={u.name}>
+              <td style={{ ...td, ...dim }}><div style={{ fontWeight: 600 }}>{u.name}</div><Mono style={{ color: C.mushroom600 }}>{u.email}</Mono></td>
+              <td style={td}>{editing ? <RolePicker ctx={ctx} value={edit} onChange={setEdit} /> : <span style={dim}>
+                {u.roles.length === 0 && <Muted style={{ fontSize: 12 }}>No role (owner or backup)</Muted>}
+                {u.roles.map(r => <span key={r} style={{ marginRight: 4 }}><Badge label={r === "Team lead" ? `Team lead · ${u.teams.join(", ") || "no team"}` : r} tone={ROLE_TONE[r]} /></span>)}</span>}</td>
+              <td style={td}><Badge label={u.disabled ? "Disabled" : "Active"} tone={u.disabled ? "neutral" : "success"} /></td>
+              <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>
+                {full && !mine && (editing ? <>
+                  <Btn small kind="primary" disabled={same(edit.roles, u.roles) && same(edit.roles.includes("Team lead") ? edit.teams : [], u.teams)} onClick={() => ctx.actions.saveUser(u, edit) && setEdit(null)}>Save</Btn>{" "}
+                  <Btn small onClick={() => setEdit(null)}>Cancel</Btn>
+                </> : <>
+                  {!u.disabled && <Btn small kind="ghost" disabled={!!edit} onClick={() => setEdit({ name: u.name, roles: u.roles, teams: u.teams })}>Edit</Btn>}{" "}
+                  <Btn small kind="ghost" disabled={!!edit} onClick={() => ctx.actions.setUserActive(u, !!u.disabled)}>{u.disabled ? "Enable" : "Disable"}</Btn>
+                </>)}
+                {mine && <Muted style={{ fontSize: 12 }}>You</Muted>}
+              </td>
             </Row>
-          ))}
+          ); })}
         </Table>
+        {shown.length === 0 && <Muted style={{ fontSize: 12, display: "block", marginTop: 8 }}>No one matches that search.</Muted>}
+        <Muted style={{ fontSize: 12, display: "block", marginTop: 8 }}>Nobody is deleted. A disabled person can't open Grove at all, but stays on record with their apps and history, and can be enabled again. A person can hold several roles and lead several teams.</Muted>
       </div>
       <Card>
         <H2>What each role can do</H2>
         {Object.entries(ROLE_CAN).map(([r, text]) => <div key={r} style={{ padding: "8px 0", borderTop: `1px solid ${C.mushroom100}` }}><Badge label={r} tone={ROLE_TONE[r]} /><div style={{ fontSize: 13, lineHeight: 1.5, marginTop: 4, color: C.mushroom800 }}>{text}</div></div>)}
         <div style={{ padding: "8px 0", borderTop: `1px solid ${C.mushroom100}` }}><Badge label="Owner / backup" />
           <div style={{ fontSize: 13, lineHeight: 1.5, marginTop: 4, color: C.mushroom800 }}>Not set here. It comes from the <b>Owner</b> and <b>Backup</b> on each app's row.</div></div>
+        <div style={{ padding: "8px 0", borderTop: `1px solid ${C.mushroom100}`, fontSize: 13, lineHeight: 1.5, color: C.mushroom800 }}>Someone with more than one role can do everything each of those roles can.</div>
       </Card>
+    </div>
+  );
+}
+
+// Search people already in Grove and pick one or more as team leads.
+function LeadPicker({ people, value, q, onQ, onChange }) {
+  const hits = q.trim() ? people.filter(n => !value.includes(n) && n.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6) : [];
+  return (
+    <div style={{ minWidth: 200 }}>
+      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: value.length ? 6 : 0 }}>
+        {value.map(n => <span key={n} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontFamily: FF, fontSize: 12, fontWeight: 600, background: C.kangkong100, color: C.kangkong700, borderRadius: DS.radius.full, padding: "2px 4px 2px 9px" }}>{n}
+          <button aria-label={`Remove ${n}`} onClick={() => onChange(value.filter(x => x !== n))} style={{ border: "none", background: "transparent", color: C.kangkong700, cursor: "pointer", fontSize: 14, lineHeight: 1, padding: "0 4px" }}>×</button></span>)}
+      </div>
+      <Input value={q} onChange={onQ} placeholder="Search people to add" onEnter={() => hits[0] && onChange([...value, hits[0]])} />
+      {q.trim() && <div style={{ border: `1px solid ${C.mushroom200}`, borderRadius: DS.radius.md, marginTop: 4, background: C.white, boxShadow: DS.shadow.sm, overflow: "hidden" }}>
+        {hits.length === 0 && <div style={{ fontFamily: FF, fontSize: 12, color: C.mushroom600, padding: "7px 10px" }}>No one found.</div>}
+        {hits.map(n => <div key={n} role="button" tabIndex={0} onClick={() => onChange([...value, n])} onKeyDown={e => e.key === "Enter" && onChange([...value, n])}
+          style={{ fontFamily: FF, fontSize: 13, padding: "7px 10px", cursor: "pointer", borderTop: `1px solid ${C.mushroom100}` }}>{n}</div>)}
+      </div>}
+      {value.length === 0 && !q.trim() && <Muted style={{ fontSize: 12 }}>No team lead yet.</Muted>}
     </div>
   );
 }
 
 function TeamsTab({ ctx, full }) {
   const [f, setF] = useState({ code: "", name: "" });
+  const [edit, setEdit] = useState(null);   // { code, name, leads, q } while one row is being edited
+  useUnsaved(ctx, !!edit || !!(f.code || f.name.trim()));
+  // People already in Grove who are not disabled. A person can lead several teams and hold other roles too.
+  const people = allUsers(ctx).filter(u => !u.disabled).map(u => u.name).sort();
+  const same = (a, b) => [...a].sort().join("|") === [...b].sort().join("|");
   const nextId = (code) => `${code}-${String(Math.max(0, ...ctx.apps.filter(a => a.team === code).map(a => parseInt(a.id.split("-")[1], 10))) + 1).padStart(2, "0")}`;
   return (
     <>
@@ -88,17 +167,33 @@ function TeamsTab({ ctx, full }) {
           <Muted style={{ fontSize: 12, display: "block", marginTop: 6 }}>A code can't be changed once apps use it: app IDs are never reused or renamed.</Muted>
         </Card>
       )}
-      <Table head={["Code", "Team", "Apps", "Team lead", "Next ID"]}>
+      <Table head={["Code", "Team", "Apps", "Team lead", "Next ID", "Status", ""]}>
         {ctx.teams.map(t => {
-          const leads = ctx.roles.filter(r => r.role === "Team lead" && r.team === t.code).map(r => r.name);
+          const leads = ctx.roles.filter(r => r.roles.includes("Team lead") && r.teams.includes(t.code) && !r.disabled).map(r => r.name);
+          const editing = edit && edit.code === t.code, dim = { opacity: t.disabled ? 0.55 : 1 };
           return (
             <Row key={t.code}>
-              <td style={td}><AppId id={t.code} /></td><td style={{ ...td, fontWeight: 600 }}>{t.name}</td><td style={td}>{ctx.apps.filter(a => a.team === t.code).length}</td>
-              <td style={td}>{leads.length ? leads.join(", ") : <Badge label="No team lead" tone="pending" />}</td><td style={td}><Mono>{nextId(t.code)}</Mono></td>
+              <td style={{ ...td, ...dim }}><AppId id={t.code} /></td>
+              <td style={{ ...td, fontWeight: 600, ...dim }}>{editing ? <Input value={edit.name} onChange={v => setEdit({ ...edit, name: v })} /> : t.name}</td>
+              <td style={{ ...td, ...dim }}>{ctx.apps.filter(a => a.team === t.code).length}</td>
+              <td style={td}>{editing ? <LeadPicker people={people} value={edit.leads} q={edit.q} onQ={q => setEdit({ ...edit, q })} onChange={v => setEdit({ ...edit, leads: v, q: "" })} />
+                : leads.length ? <span style={dim}>{leads.join(", ")}</span> : <Badge label="No team lead" tone="pending" />}</td>
+              <td style={{ ...td, ...dim }}><Mono>{nextId(t.code)}</Mono></td>
+              <td style={td}><Badge label={t.disabled ? "Disabled" : "Active"} tone={t.disabled ? "neutral" : "success"} /></td>
+              <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>
+                {full && (editing ? <>
+                  <Btn small kind="primary" disabled={!edit.name.trim() || (edit.name.trim() === t.name && same(edit.leads, leads))} onClick={() => ctx.actions.updateTeam(t.code, { name: edit.name, leads: edit.leads }) && setEdit(null)}>Save</Btn>{" "}
+                  <Btn small onClick={() => setEdit(null)}>Cancel</Btn>
+                </> : <>
+                  {!t.disabled && <Btn small kind="ghost" disabled={!!edit} onClick={() => setEdit({ code: t.code, name: t.name, leads, q: "" })}>Edit</Btn>}{" "}
+                  <Btn small kind="ghost" disabled={!!edit} onClick={() => ctx.actions.setTeamActive(t.code, !!t.disabled)}>{t.disabled ? "Enable" : "Disable"}</Btn>
+                </>)}
+              </td>
             </Row>
           );
         })}
       </Table>
+      <Muted style={{ fontSize: 12, display: "block", marginTop: 8 }}>No team is deleted. A disabled team keeps its apps and IDs, but it is no longer offered when registering or moving an app. A team can have more than one lead, picked by searching people already in Grove; the code can't be changed because app IDs are built from it.</Muted>
     </>
   );
 }

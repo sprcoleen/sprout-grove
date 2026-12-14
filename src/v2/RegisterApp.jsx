@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { DS, C, FF } from "./tokens.js";
 import { REG_FORM, NO_DATA, suggestPriority, emailOf } from "./mock.js";
-import { Btn, Card, H1, Muted, Select, Input, Banner, PriorityBadge, AppId } from "./ui.jsx";
+import { Btn, Card, H1, Muted, Select, Input, Banner, PriorityBadge, AppId, useUnsaved } from "./ui.jsx";
 
 const Q = ({ label, hint, children }) => (
   <div style={{ marginBottom: 18 }}>
@@ -36,10 +36,11 @@ function Pills({ options, value, onChange, multi }) {
 
 // Register an app — one form, modelled on Grove Lite. The ID and priority are set for the person.
 export function RegisterApp({ ctx }) {
-  const teams = ctx.teams.map(t => t.code);
+  const teams = ctx.teams.filter(t => !t.disabled).map(t => t.code);
   const [f, setF] = useState({ name: "", team: teams.includes(ctx.me.team) ? ctx.me.team : "", owner: ctx.me.name, ownerEmail: emailOf(ctx.me.name), backupEmail: "",
     inUse: "", usedBy: "", runs: "", link: "", backend: "", data: [], ai: "", connects: "" });
   const [tried, setTried] = useState(false);
+  useUnsaved(ctx, !!(f.name.trim() || f.backupEmail.trim() || f.link.trim() || f.connects.trim() || REG_FORM.some(q => q.multi ? f[q.key].length : f[q.key])));
   const set = (k) => (v) => setF(x => ({ ...x, [k]: v }));
   const okEmail = (e) => /^[^@\s]+@(sprout\.ph|sproutsolutions\.io)$/i.test(e.trim());
   const missing = [
@@ -53,7 +54,7 @@ export function RegisterApp({ ctx }) {
     setTried(true);
     if (missing.length) return;
     const id = ctx.actions.addApp({ ...f, name: f.name.trim(), owner: f.owner.trim(), ownerEmail: f.ownerEmail.trim().toLowerCase(), backup: f.backupEmail.trim().toLowerCase(), data: f.data.join(", "), priority });
-    if (id) ctx.go("app", { appId: id });
+    if (id) ctx.go("app", { appId: id }, true);
   };
   const q = (key) => REG_FORM.find(x => x.key === key);
   const pills = (key) => <Q label={q(key).label} hint={q(key).multi ? "Pick all that apply." : null}><Pills options={q(key).options} value={f[key]} onChange={set(key)} multi={q(key).multi} /></Q>;

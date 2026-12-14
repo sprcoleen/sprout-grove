@@ -8,7 +8,6 @@ export const CYCLE = { name: "Dec 2026 revalidation", updateBy: "2026-12-11", re
 export const PEOPLE = {
   owner:  { name: "Ana Reyes",  team: "CSM", title: "App owner · CSM" },
   secops: { name: "Marco Tan",  team: "TECH", title: "SecOps" },
-  dpo:    { name: "Lia Cruz",   team: "LEGAL", title: "Data Protection Officer" },
   lead:   { name: "Grace Lim",  team: "CSM", title: "Team lead · CSM" },
   admin:  { name: "Sam Rivera", team: "PRD", title: "Admin · Product team" },
 };
@@ -57,7 +56,7 @@ export function nextAppId(apps, team) {
   return `${team}-${String(n).padStart(Math.max(2, ...used.map(x => x.length)), "0")}`;
 }
 export const PRIORITIES = ["Critical", "High", "Standard", "Retire / confirm"];
-export const REVIEW_STATUSES = ["Not started", "In review", "Approved", "Approved + fix-by", "Excluded (fixes required)", "Retired"];
+export const REVIEW_STATUSES = ["Not started", "In review", "Approved", "Approved + fix-by", "Fixes required", "Retired"];
 export const LINK_CHECKS = ["Not checked", "Login required", "Exposed", "Not reachable"];
 export const OWNER_STATUSES = ["Open", "Fixing", "Fixed – awaiting SecOps"];
 export const SECOPS_STATUSES = [...OWNER_STATUSES, "Verified", "Risk accepted"];
@@ -93,6 +92,8 @@ export const incompleteFields = (app) => {
 export const isOpen = (f) => !CLOSED.includes(f.status) && f.result !== "note";
 // A fix-by date only counts once SecOps has confirmed it; until then the SLA date is a reference (as in Grove Lite).
 export const isOverdue = (f) => isOpen(f) && f.confirmed && f.deadline && f.deadline < TODAY;
+export const CATEGORIES = ["Security", "DPO"];
+export const fcat = (f) => f.dpo ? "DPO" : "Security";
 export const fnum = (f) => `F-${String(f.num).padStart(4, "0")}`;
 
 // One plain status per app, derived from its latest self-check and open findings (Grove Lite's model).
@@ -141,7 +142,8 @@ export function validateUpload(fileName, text, app, currentVersion = CHECK_VERSI
 }
 
 // Turn a report's JSON into a self-check record and merge its findings (PRD §9).
-export function ingest(report, fileName, prevFindings, uploadedBy, uploadedOn = TODAY) {
+const SEV = ["critical", "high", "medium", "low", "none"];
+export function ingest(report, fileName, prevFindings, uploadedBy, uploadedOn = TODAY, prevScs = []) {
   const appId = report.app_id;
   const scId = fileName;
   const sc = {
@@ -151,27 +153,63 @@ export function ingest(report, fileName, prevFindings, uploadedBy, uploadedOn = 
     mismatches: report.register_mismatches || [], cantTell: report.cant_tell || [], pd: report.personal_data || { level: "none" },
     notesAnswers: report.agent_notes_answers || [], uploadedBy, uploadedOn,
   };
-  const seen = new Set();
-  const others = prevFindings.filter(f => f.appId !== appId);
-  const mine = prevFindings.filter(f => f.appId === appId);
+  const changes = { late: false, reworded: [], reopened: [], rerated: [] };
+  // A report whose run date is older than one already on file is kept as history only: it must not
+  // reopen or close findings that a newer check has already settled.
+  if (prevScs.some(s => s.appId === appId && s.id !== scId && s.runDate > report.run_date)) {
+    return { sc: { ...sc, late: true }, findings: prevFindings, changes: { ...changes, late: true } };
+  }
+  const auto = (text) => ({ by: "Grove", date: uploadedOn, text, auto: true });
+  // Findings SecOps added by hand are never matched, closed or changed by a report.
+  const others = prevFindings.filter(f => f.appId !== appId || f.manual);
+  const mine = prevFindings.filter(f => f.appId === appId && !f.manual);
   let nextNum = Math.max(0, ...prevFindings.map(f => f.num || 0));
-  const merged = report.findings.map((rf, i) => {
+  // Match each reported finding to one already on file: first by exact wording, then, for what is left,
+  // by check: same rule, or the only finding dropped and the only one added under that check (a rewording).
+  const pairs = new Map(), taken = new Set();
+  report.findings.forEach((rf, k) => { const old = mine.find(f => f.key === findingKey(rf) && !taken.has(f.id)); if (old) { pairs.set(k, old); taken.add(old.id); } });
+  report.findings.forEach((rf, k) => {
+    if (pairs.has(k)) return;
+    const left = mine.filter(f => !taken.has(f.id) && f.check === rf.check);
+    const sameRule = left.filter(f => f.rule !== "none" && f.rule === (rf.rule || "none"));
+    const newUnder = report.findings.filter((x, q) => !pairs.has(q) && x.check === rf.check).length;
+    const old = sameRule.length === 1 ? sameRule[0] : left.length === 1 && newUnder === 1 ? left[0] : null;
+    if (old) { pairs.set(k, old); taken.add(old.id); }
+  });
+  const merged = report.findings.map((rf, k) => {
     const key = findingKey(rf);
-    const old = mine.find(f => f.key === key);
-    if (old) { seen.add(old.id); return { ...old, lastSeen: scId, fid: rf.id, evidence: rf.evidence, fix: rf.fix, status: old.status === "Not reproduced on re-run" ? "Open" : old.status }; }
-    const level = rf.result === "note" ? "none" : (rf.result === "cant_tell" ? rf.impact_if_confirmed : rf.impact) || "low";
-    return {
-      id: `${appId}:${scId}:${rf.id || i}`, key, appId, firstSeen: scId, lastSeen: scId, fid: rf.id, check: rf.check, title: rf.title,
-      result: rf.result, impact: level, ifConfirmed: rf.result === "cant_tell", rule: rf.rule || "none", dpo: !!rf.dpo || /^\[DPO\]/.test(rf.rule || ""),
+    const isDpo = !!rf.dpo || /^\[DPO\]/.test(rf.rule || "");
+    const reportImpact = (rf.result === "cant_tell" ? rf.impact_if_confirmed : rf.impact) || "none";
+    // DPO is a category of finding, handled by SecOps. Every DPO finding is critical, whatever the report rated it.
+    const level = isDpo ? "critical" : rf.result === "note" ? "none" : reportImpact === "none" ? "low" : reportImpact;
+    const old = pairs.get(k);
+    if (!old) return {
+      id: `${appId}:${scId}:${rf.id || k}`, key, appId, firstSeen: scId, lastSeen: scId, fid: rf.id, check: rf.check, title: rf.title,
+      result: rf.result, impact: level, ifConfirmed: rf.result === "cant_tell", rule: rf.rule || "none", dpo: isDpo, reportImpact,
       evidence: rf.evidence, fix: rf.fix, deadline: level in SLA ? addWorkingDays(report.run_date, SLA[level]) : null,
       status: rf._status || "Open", notes: rf._notes || [], dpoDecision: "Pending", num: ++nextNum, confirmed: false,
+      createdBy: uploadedBy, createdOn: uploadedOn, updatedBy: uploadedBy, updatedOn: uploadedOn,
     };
+    let f = { ...old, lastSeen: scId, fid: rf.id, evidence: rf.evidence, fix: rf.fix }; const notes = [];
+    if (old.key !== key) { changes.reworded.push({ id: old.id, from: old.title, to: rf.title }); notes.push(auto(`Reworded in the report of ${fmtDate(report.run_date)}. Was: “${old.title}”. Treated as the same finding.`)); f = { ...f, key, title: rf.title, rule: rf.rule || "none" }; }
+    if (CLOSED.includes(old.status)) {
+      if (old.status !== "Not reproduced on re-run") { changes.reopened.push({ id: old.id, was: old.status }); notes.push(auto(`Reported again on ${fmtDate(report.run_date)} after being marked ${old.status}. Reopened for SecOps.`)); f.regression = true; }
+      f.status = "Open";
+    }
+    if (old.result !== rf.result || old.impact !== level) {
+      const worse = SEV.indexOf(level) < SEV.indexOf(old.impact) || (rf.result === "blocker" && old.result !== "blocker");
+      changes.rerated.push({ id: old.id, worse });
+      notes.push(auto(`Rating changed in the report of ${fmtDate(report.run_date)}: ${old.result} / ${old.impact} → ${rf.result} / ${level}.${worse ? " Fix-by date needs SecOps to confirm again." : ""}`));
+      f = { ...f, result: rf.result, impact: level, ifConfirmed: rf.result === "cant_tell", dpo: isDpo, reportImpact };
+      if (worse) { const ref = level in SLA ? addWorkingDays(report.run_date, SLA[level]) : null; f.deadline = ref && old.deadline ? (ref < old.deadline ? ref : old.deadline) : ref || old.deadline; f.confirmed = false; }
+    }
+    return { ...f, notes: [...old.notes, ...notes], ...(notes.length || f.status !== old.status ? { updatedBy: uploadedBy, updatedOn: uploadedOn } : {}) };
   });
-  const gone = mine.filter(f => !seen.has(f.id)).map(f => CLOSED.includes(f.status) ? f : {
-    ...f, status: "Not reproduced on re-run",
-    notes: [...f.notes, { by: "Grove", date: uploadedOn, text: `Not in the report uploaded ${fmtDate(uploadedOn)}. SecOps to confirm it's fixed.` }],
+  const gone = mine.filter(f => !taken.has(f.id)).map(f => CLOSED.includes(f.status) ? f : {
+    ...f, status: "Not reproduced on re-run", updatedBy: uploadedBy, updatedOn: uploadedOn,
+    notes: [...f.notes, auto(`Not in the report uploaded ${fmtDate(uploadedOn)}. SecOps to confirm it's fixed.`)],
   });
-  return { sc, findings: [...others, ...gone, ...merged] };
+  return { sc, findings: [...others, ...gone, ...merged], changes };
 }
 
 // ── Mock apps ─────────────────────────────────────────────────────────────────
@@ -192,11 +230,11 @@ export const APPS = [
     purpose: "Builds the monthly allowance upload sheet from a client's list.",
     inUse: "Not mine", usedBy: "Clients", runs: "Vercel, Sprout team", link: "", backend: "Backend, sign-in not confirmed",
     data: "Employee data (payroll, bank, IDs, tax, health)", ai: "No", connects: "", secopsNotes: "Owner says it isn't theirs. Team lead to name the owner." }),
-  app("MPS-04", "Timesheet Flow", "MPS", "Paolo Lim", "Rica Dizon", "Critical", "Excluded (fixes required)", "Exposed", {
+  app("MPS-04", "Timesheet Flow", "MPS", "Paolo Lim", "Rica Dizon", "Critical", "Fixes required", "Exposed", {
     purpose: "Collects client employee overtime and attendance disputes for payroll.",
     inUse: "Yes, live", usedBy: "Internal", runs: "Vercel, personal account", link: "https://timesheet-flow.example.app", backend: "Backend, Sprout Google sign-in",
     data: "Employee data (payroll, bank, IDs, tax, health)", ai: "No", connects: "Google Drive", secopsNotes: "Client employee attendance and dispute data on a public URL. Confirm sign-in and storage." }),
-  app("MPS-06", "Ops Hub", "MPS", "Paolo Lim", "", "Critical", "Excluded (fixes required)", "Login required", {
+  app("MPS-06", "Ops Hub", "MPS", "Paolo Lim", "", "Critical", "Fixes required", "Login required", {
     purpose: "Team performance and leads dashboard for MPS.",
     inUse: "Yes, live", usedBy: "Internal", runs: "Vercel, personal account", link: "https://ops-hub.example.app", backend: "Backend, Sprout Google sign-in",
     data: "Business data (clients, finance, sales)", ai: "No", connects: "Google Drive" }),
@@ -329,12 +367,12 @@ export const SAMPLES = {
 
 export function initialState() {
   let findings = []; const selfChecks = [];
-  for (const r of REPORTS) { const out = ingest(r.report, r.file, findings, r.by, r.on); findings = out.findings; selfChecks.push(out.sc); }
+  for (const r of REPORTS) { const out = ingest(r.report, r.file, findings, r.by, r.on, selfChecks); findings = out.findings; selfChecks.push(out.sc); }
   // SecOps has already confirmed fix-by dates on the apps it has decided.
   findings = findings.map(f => ["MPS-04", "MPS-06", "TC-021", "TC-040", "FIN-01"].includes(f.appId) ? { ...f, confirmed: true } : f);
   const reviews = [
-    { appId: "MPS-04", by: "Marco Tan", date: "2026-12-11", status: "Excluded (fixes required)", reason: "Data routes answer without sign-in. Owner asked to take the app offline today." },
-    { appId: "MPS-06", by: "Marco Tan", date: "2026-12-12", status: "Excluded (fixes required)", reason: "Key confirmed live. Rotate, then re-run the check." },
+    { appId: "MPS-04", by: "Marco Tan", date: "2026-12-11", status: "Fixes required", reason: "Data routes answer without sign-in. Owner asked to take the app offline today." },
+    { appId: "MPS-06", by: "Marco Tan", date: "2026-12-12", status: "Fixes required", reason: "Key confirmed live. Rotate, then re-run the check." },
     { appId: "TC-021", by: "Marco Tan", date: "2026-12-09", status: "Approved", reason: "Spot-checked the exported modules; matches the report." },
     { appId: "TC-040", by: "Marco Tan", date: "2026-12-09", status: "Approved + fix-by", reason: "Approved; sign the macro by the deadline." },
     { appId: "FIN-01", by: "Marco Tan", date: "2026-12-08", status: "Approved", reason: "Link check and repo confirmed." },
@@ -343,14 +381,16 @@ export function initialState() {
     ...REPORTS.map(r => ({ appId: r.report.app_id, by: r.by, date: r.on, text: `Uploaded ${r.file}` })),
     ...reviews.map(r => ({ appId: r.appId, by: r.by, date: r.date, text: `Review status set to ${r.status}` })),
   ];
+  // People with a role. One person can hold several roles and lead several teams.
+  // People without a role (owners, backups) get a row here only once an Admin disables them.
   const roles = [
-    { name: "Marco Tan", email: "marco.tan@sprout.ph", role: "SecOps", team: "" },
-    { name: "Iris Go", email: "iris.go@sprout.ph", role: "SecOps", team: "" },
-    { name: "Lia Cruz", email: "lia.cruz@sprout.ph", role: "DPO", team: "" },
-    { name: "Grace Lim", email: "grace.lim@sprout.ph", role: "Team lead", team: "CSM" },
-    { name: "Rica Dizon", email: "rica.dizon@sprout.ph", role: "Team lead", team: "MPS" },
-    { name: "Bea Ramos", email: "bea.ramos@sprout.ph", role: "Team lead", team: "TC" },
-    { name: "Sam Rivera", email: "sam.rivera@sprout.ph", role: "Admin", team: "" },
+    { name: "Marco Tan", email: "marco.tan@sprout.ph", roles: ["SecOps"], teams: [] },
+    { name: "Iris Go", email: "iris.go@sprout.ph", roles: ["SecOps"], teams: [] },
+    { name: "Lia Cruz", email: "lia.cruz@sprout.ph", roles: ["SecOps"], teams: [] },
+    { name: "Grace Lim", email: "grace.lim@sprout.ph", roles: ["Team lead"], teams: ["CSM"] },
+    { name: "Rica Dizon", email: "rica.dizon@sprout.ph", roles: ["Team lead"], teams: ["MPS"] },
+    { name: "Bea Ramos", email: "bea.ramos@sprout.ph", roles: ["Team lead"], teams: ["TC"] },
+    { name: "Sam Rivera", email: "sam.rivera@sprout.ph", roles: ["Admin"], teams: [] },
   ];
   const teams = [
     { code: "CSM", name: "Customer Success" }, { code: "MPS", name: "Managed Payroll Services" }, { code: "TC", name: "Technical Consulting" },

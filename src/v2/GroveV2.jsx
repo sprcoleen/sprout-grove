@@ -1,10 +1,10 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { DS, C, FF } from "./tokens.js";
-import { PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate, IMPORT_ROWS, appStatus, fnum, emailOf, nextAppId, nextGid } from "./mock.js";
+import { PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate, IMPORT_ROWS, appStatus, fnum, emailOf, nextAppId, nextGid, SLA, addWorkingDays } from "./mock.js";
 import { RegisterApp } from "./RegisterApp.jsx";
 import { Dashboard } from "./Dashboard.jsx";
 import { AdminView } from "./AdminViews.jsx";
-import { Badge } from "./ui.jsx";
+import { Badge, Btn } from "./ui.jsx";
 import { MyApps, ApprovedList, Guide } from "./OwnerViews.jsx";
 import { AppPage } from "./AppPage.jsx";
 import { Register, FindingsView, FindingPage } from "./Lists.jsx";
@@ -14,34 +14,81 @@ const NAV = {
   owner:  [["myapps", "My apps"], ["dashboard", "Dashboard"], ["register", "Apps"], ["findings", "Findings"], ["approved", "Approved list"], ["guide", "Guide"]],
   lead:   [["myapps", "My team's apps"], ["findings", "Findings"], ["dashboard", "Dashboard"], ["register", "Apps"], ["approved", "Approved list"], ["guide", "Guide"]],
   secops: [["queue", "Review queue"], ["register", "Apps"], ["findings", "Findings"], ["dpo", "DPO"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["admin", "Admin"], ["guide", "Guide"]],
-  dpo:    [["dpo", "DPO"], ["dashboard", "Dashboard"], ["findings", "Findings"], ["register", "Apps"], ["approved", "Approved list"], ["guide", "Guide"]],
   admin:  [["admin", "Admin"], ["register", "Apps"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["guide", "Guide"]],
 };
-const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", dpo: "DPO", admin: "Admin" };
+const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", admin: "Admin" };
+const ROLE_KEY = { SecOps: "secops", "Team lead": "lead", Admin: "admin" };
+// What a person can do comes from the roles the Users list gives them, not from the "view as" button.
+// A person with several roles gets every menu item those roles have. A disabled person gets nothing.
+function access(state, r) {
+  const person = PEOPLE[r];
+  const row = state.roles.find(x => x.name === person.name);
+  const blocked = !!row?.disabled;
+  const held = blocked || !row ? [] : row.roles;
+  const teams = held.includes("Team lead") ? row.teams : [];
+  const keys = held.map(x => ROLE_KEY[x]);
+  const order = [...(keys.includes(r) ? [r] : []), ...["secops", "lead", "admin"].filter(k => k !== r && keys.includes(k))];
+  const seen = new Set();
+  const nav = blocked ? [] : (order.length ? order : ["owner"]).flatMap(k => NAV[k]).filter(([id]) => !seen.has(id) && seen.add(id));
+  const title = blocked ? "Disabled" : held.length ? held.map(x => x === "Team lead" ? `Team lead · ${teams.join(", ") || "no team"}` : x).join(" · ") : `App owner · ${person.team}`;
+  return { person, blocked, held, teams, nav, title };
+}
 
 export default function GroveV2() {
   const [state, setState] = useState(initialState);
   const [role, setRole] = useState("owner");
   const [nav, setNav] = useState({ view: "myapps" });
   const [toast, setToast] = useState(null);
-  const me = PEOPLE[role];
+  const acc = access(state, role);
+  const me = useMemo(() => ({ ...acc.person, teams: acc.teams, title: acc.title }), [acc.person, acc.teams.join("|"), acc.title]);
+  // Forms with unsaved changes register here. Leaving one asks first (see guard).
+  const dirty = useRef(new Set());
+  const [leave, setLeave] = useState(null);
+  useEffect(() => {
+    const warn = (e) => { if (dirty.current.size) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
+  }, []);
 
   const ctx = useMemo(() => {
     const { apps, findings, selfChecks } = state;
-    const isSecops = role === "secops", isDpo = role === "dpo", isLead = role === "lead", isAdmin = role === "admin";
+    const isSecops = acc.held.includes("SecOps"), isLead = acc.held.includes("Team lead"), isAdmin = acc.held.includes("Admin");
+    const userDisabled = (name) => state.roles.some(r => r.disabled && (r.name === name || r.email === name));
     const isMine = (a) => a.owner === me.name || a.backup === me.name || [a.ownerEmail, a.backup].includes(emailOf(me.name));
     // "manages" = owner, backup, or the lead of the app's team (PRD §6).
-    const manages = (a) => isMine(a) || (isLead && a.team === me.team);
-    const canDetail = (a) => isSecops || isDpo || manages(a);   // Admin is deliberately left out
+    const manages = (a) => isMine(a) || (isLead && me.teams.includes(a.team));
+    // Everyone who leads the same team as me, me included. A team can have several leads, all with the same access.
+    const coLeads = me.teams.map(t => ({ team: t, names: state.roles.filter(r => r.roles.includes("Team lead") && r.teams.includes(t) && !r.disabled).map(r => r.name) })).filter(x => x.names.length > 1);
+    const canDetail = (a) => isSecops || manages(a);   // Admin is deliberately left out
     const canEdit = (a) => isSecops || isAdmin || manages(a);
-    const allSc = (id) => selfChecks.filter(s => s.appId === id);
+    // Oldest first by the date the check was run, so "latest" is the newest run, not the newest upload.
+    const allSc = (id) => selfChecks.filter(s => s.appId === id).sort((a, b) => a.runDate < b.runDate ? -1 : a.runDate > b.runDate ? 1 : 0);
     const scFor = (id) => allSc(id).slice(-1)[0] || null;
     const fFor = (id) => findings.filter(f => f.appId === id);
     const statusOf = (a) => appStatus(a, scFor(a.id), fFor(a.id));
     const selfCheckStatus = (a) => !needsSelfCheck(a) ? "Not required" : scFor(a.id) ? "Received" : TODAY > CYCLE.updateBy ? "Missing" : "Not received";
     const say = (text, tone = "success") => { setToast({ text, tone }); setTimeout(() => setToast(null), 3500); };
     const deny = (what) => { say(`You don't have permission to ${what}.`, "danger"); console.warn("[grove-v2] blocked:", what, "as", role); return false; };
-    const log = (s, appId, text) => ({ ...s, activity: [...s.activity, { appId, by: me.name, date: TODAY, text }] });
+    // The change record. Who and when are never typed in: they come from the signed-in person and the clock.
+    // Nothing in the app can edit or remove an entry.
+    const now = () => new Date().toTimeString().slice(0, 5);
+    const stamp = () => ({ updatedBy: me.name, updatedOn: TODAY, updatedAt: now() });
+    const born = () => ({ createdBy: me.name, createdOn: TODAY, createdAt: now(), ...stamp() });
+    const log = (s, appId, text, extra = {}) => {
+      const e = { appId, by: me.name, role: acc.held.join(" + ") || "Owner", date: TODAY, time: now(), text, ...extra };
+      const say2 = (x) => `${x.label}: “${x.from || "blank"}” → “${x.to || "blank"}”`;
+      const last = s.activity[s.activity.length - 1];
+      // Typing in a field saves on every keystroke: keep one entry per field, from the first value to the last.
+      if (e.field && last && last.field === e.field && last.appId === appId && last.findingId === e.findingId && last.by === e.by && last.date === e.date) {
+        const merged = { ...e, from: last.from }; merged.text = say2(merged);
+        return { ...s, activity: merged.from === merged.to ? s.activity.slice(0, -1) : [...s.activity.slice(0, -1), merged] };
+      }
+      if (e.field) e.text = say2(e);
+      return { ...s, activity: [...s.activity, e] };
+    };
+    const APP_LABEL = { name: "App name", ownerEmail: "Owner email", purpose: "What it does", owner: "Owner", backup: "Backup", inUse: "Still in use?", usedBy: "Used by", runs: "Where it runs", link: "Link",
+      backend: "Backend and sign-in", data: "Data it touches", ai: "Sends data to AI?", connects: "Connects to", priority: "Priority", linkCheck: "Link check", review: "Review status", secopsNotes: "Notes for the next self-check" };
+    // Change one finding and record who did it and when.
+    const touch = (s, f, patch, text, extra = {}) => log({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, ...(typeof patch === "function" ? patch(x) : patch), ...stamp() } : x) }, f.appId, text, { findingId: f.id, ...extra });
     const appById = (id) => apps.find(a => a.id === id);
 
     const actions = {
@@ -52,16 +99,19 @@ export default function GroveV2() {
         const open = Object.keys(patch).every(k => ["name", "ownerEmail", "purpose"].includes(k));
         if ("team" in patch || "id" in patch) return deny("change the team this way");
         if (!a || (secopsOnly ? !isSecops : !(open || canEdit(a)))) return deny("change this");
-        setState(s => log({ ...s, apps: s.apps.map(x => x.id === id ? { ...x, ...patch } : x) }, id, text || `Changed ${Object.keys(patch).join(", ")}`));
+        const changed = Object.keys(patch).filter(k => (a[k] ?? "") !== (patch[k] ?? ""));
+        if (!changed.length) return true;
+        setState(s => changed.reduce((st, k) => log(st, id, "", { field: k, label: APP_LABEL[k] || k, from: String(a[k] ?? ""), to: String(patch[k] ?? "") }),
+          { ...s, apps: s.apps.map(x => x.id === id ? { ...x, ...patch, ...stamp() } : x) }));
         return true;
       },
       // Moving an app to another team gives it that team's next ID. Open to every signed-in person (product owner's decision).
       changeTeam(oldId, team) {
         const a = appById(oldId);
-        if (!a || !state.teams.some(t => t.code === team) || team === a.team) return deny("move this app to that team");
+        if (!a || !state.teams.some(t => t.code === team && !t.disabled) || team === a.team) return deny("move this app to that team");
         const id = nextAppId(apps, team);
         const re = (x) => x.appId === oldId ? { ...x, appId: id } : x;
-        setState(s => log({ ...s, apps: s.apps.map(x => x.id === oldId ? { ...x, id, team, formerIds: [...(x.formerIds || []), oldId] } : x),
+        setState(s => log({ ...s, apps: s.apps.map(x => x.id === oldId ? { ...x, id, team, formerIds: [...(x.formerIds || []), oldId], ...stamp() } : x),
           findings: s.findings.map(re), selfChecks: s.selfChecks.map(re), reviews: s.reviews.map(re), activity: s.activity.map(re), uploads: s.uploads.map(re) },
           id, `Moved from ${a.team} to ${team}. Team ID changed from ${oldId} to ${id}; Grove ID ${a.gid} unchanged`));
         say(`Moved to ${team}. The team ID is now ${id} (was ${oldId}). Grove ID ${a.gid} is unchanged.`);
@@ -69,7 +119,7 @@ export default function GroveV2() {
       },
       addApp(form) {
         const id = nextAppId(apps, form.team);
-        const a = { id, backup: "", priority: "High", review: "Not started", linkCheck: "Not checked", secopsNotes: "", usedBy: "", runs: "", link: "", backend: "", data: "", ai: "", connects: "", inUse: "Yes, live", purpose: "", ...form, gid: nextGid(apps) };
+        const a = { id, backup: "", priority: "High", review: "Not started", linkCheck: "Not checked", secopsNotes: "", usedBy: "", runs: "", link: "", backend: "", data: "", ai: "", connects: "", inUse: "Yes, live", purpose: "", ...form, gid: nextGid(apps), ...born() };
         setState(s => log({ ...s, apps: [...s.apps, a] }, id, `Registered by ${me.name} · priority set to ${a.priority}`));
         say(`Registered as ${id} · ${a.priority}. SecOps can change the priority.`);
         return id;
@@ -77,7 +127,7 @@ export default function GroveV2() {
       upload(a, fileName, report) {
         if (!(manages(a) || isSecops)) return deny("upload a report for this app");
         setState(s => {
-          const out = ingest({ ...report, app_id: a.id }, fileName, s.findings, me.name);
+          const out = ingest({ ...report, app_id: a.id }, fileName, s.findings, me.name, TODAY, s.selfChecks);
           return log({ ...s, findings: out.findings, selfChecks: [...s.selfChecks.filter(x => x.id !== out.sc.id), out.sc],
             uploads: [...s.uploads, { date: TODAY, by: me.name, appId: a.id, file: fileName, ok: true, reason: "" }] }, a.id, `Uploaded ${fileName}`);
         });
@@ -85,46 +135,135 @@ export default function GroveV2() {
       },
       logRejected(a, fileName, reason) { setState(s => ({ ...s, uploads: [...s.uploads, { date: TODAY, by: me.name, appId: a.id, file: fileName, ok: false, reason }] })); },
       // Admin screen (PRD §5): roles, teams and import are Admin-only; cycles and the check file are Admin or SecOps.
-      addRole(r) { if (!isAdmin) return deny("manage roles"); setState(s => ({ ...s, roles: [...s.roles, r] })); say(`${r.name} is now ${r.role}${r.team ? " for " + r.team : ""}.`); return true; },
-      removeRole(r) { if (!isAdmin) return deny("manage roles"); setState(s => ({ ...s, roles: s.roles.filter(x => x !== r) })); return true; },
-      addTeam(t) { if (!isAdmin) return deny("manage teams"); if (state.teams.some(x => x.code === t.code)) { say(`${t.code} is already a team.`, "danger"); return false; } setState(s => ({ ...s, teams: [...s.teams, t] })); say(`Team ${t.code} added.`); return true; },
-      addCycle(c) { if (!(isAdmin || isSecops)) return deny("manage cycles"); setState(s => ({ ...s, cycles: [...s.cycles, c] })); say(`${c.name} added.`); return true; },
-      setCheckVersion(version) { if (!(isAdmin || isSecops)) return deny("change the check file"); setState(s => ({ ...s, checkFile: { ...s.checkFile, version, updatedOn: TODAY, by: me.name } })); say(`Check file is now version ${version}. Owners download this one from today.`); return true; },
-      importSample() { if (!isAdmin) return deny("import apps"); setState(s => ({ ...s, imported: true, apps: IMPORT_ROWS.filter(r => !s.apps.some(a => a.id === r.id)).reduce((all, r) => [...all, { ...r, gid: nextGid(all) }], s.apps), teams: s.teams })); return true; },
+// Users are never deleted: their roles are changed, or they are disabled and can be enabled again.
+      // person = { name, email }. A person with no roles is an ordinary user (owner or backup).
+      saveUser(person, patch) {
+        if (!isAdmin) return deny("manage users");
+        if (person.name === me.name) return deny("change your own roles");
+        const old = state.roles.find(r => r.name === person.name) || { name: person.name, email: person.email, roles: [], teams: [] };
+        const roles = ["SecOps", "Team lead", "Admin"].filter(x => patch.roles.includes(x));
+        const next = { ...old, roles, teams: roles.includes("Team lead") ? patch.teams : [] };
+        const show = (x) => x.roles.map(r => r === "Team lead" ? `Team lead (${x.teams.join(", ") || "no team"})` : r).join(", ") || "no role";
+        if (show(next) === show(old)) return true;
+        setState(s => log({ ...s, roles: s.roles.some(r => r.name === person.name) ? s.roles.map(r => r.name === person.name ? next : r) : [...s.roles, next] }, null, "",
+          { field: "userRoles:" + person.name, label: `Roles for ${person.name}`, from: show(old), to: show(next) }));
+        say(`${person.name}: ${show(next)}.`); return true;
+      },
+      setUserActive(person, active) {
+        if (!isAdmin) return deny("manage users");
+        if (person.name === me.name) return deny("disable yourself");
+        setState(s => log({ ...s, roles: s.roles.some(r => r.name === person.name) ? s.roles.map(r => r.name === person.name ? { ...r, disabled: !active } : r)
+          : [...s.roles, { name: person.name, email: person.email, roles: [], teams: [], disabled: !active }] }, null, `${person.name} ${active ? "enabled" : "disabled"}`));
+        say(active ? `${person.name} is active again.` : `${person.name} is disabled and can no longer open Grove. Their record and history are kept.`); return true;
+      },
+      // Teams are never deleted either: Admin edits the name and the leads, or disables the team.
+      // Leads are picked from people already in Grove. A team can have several leads, and a person can lead several teams.
+      updateTeam(code, patch) {
+        if (!isAdmin) return deny("manage teams");
+        const t = state.teams.find(x => x.code === code); if (!t) return false;
+        const leadsOf = (rs) => rs.filter(r => r.roles.includes("Team lead") && r.teams.includes(code) && !r.disabled).map(r => r.name);
+        const old = leadsOf(state.roles);
+        const leads = patch.leads || old;
+        const leadsChanged = [...leads].sort().join("|") !== [...old].sort().join("|");
+        const nameChanged = "name" in patch && patch.name.trim() && patch.name.trim() !== t.name;
+        if (!leadsChanged && !nameChanged) return true;
+        setState(s => {
+          let st = s;
+          if (nameChanged) st = log({ ...st, teams: st.teams.map(x => x.code === code ? { ...x, name: patch.name.trim() } : x) }, null, "", { field: "teamName:" + code, label: `Team ${code} name`, from: t.name, to: patch.name.trim() });
+          if (leadsChanged) {
+            // Taking a lead off this team leaves their other teams and other roles alone.
+            let roles = st.roles.map(r => {
+              if (r.disabled || !r.teams.includes(code) || leads.includes(r.name)) return r;
+              const teams = r.teams.filter(x => x !== code);
+              return { ...r, teams, roles: teams.length ? r.roles : r.roles.filter(x => x !== "Team lead") };
+            });
+            for (const n of leads) roles = roles.some(r => r.name === n)
+              ? roles.map(r => r.name === n ? { ...r, roles: r.roles.includes("Team lead") ? r.roles : [...r.roles, "Team lead"], teams: r.teams.includes(code) ? r.teams : [...r.teams, code] } : r)
+              : [...roles, { name: n, email: emailOf(n), roles: ["Team lead"], teams: [code] }];
+            st = log({ ...st, roles }, null, "", { field: "teamLead:" + code, label: `Team ${code} leads`, from: old.join(", ") || "none", to: leads.join(", ") || "none" });
+          }
+          return st;
+        });
+        say(`Team ${code} updated.`); return true;
+      },
+      setTeamActive(code, active) {
+        if (!isAdmin) return deny("manage teams");
+        setState(s => log({ ...s, teams: s.teams.map(x => x.code === code ? { ...x, disabled: !active } : x) }, null, `Team ${code} ${active ? "enabled" : "disabled"}`));
+        say(active ? `Team ${code} is active again.` : `Team ${code} is disabled. Its apps and IDs are kept; no new apps can join it.`); return true;
+      },
+      addTeam(t) { if (!isAdmin) return deny("manage teams"); if (state.teams.some(x => x.code === t.code)) { say(`${t.code} is already a team.`, "danger"); return false; } setState(s => log({ ...s, teams: [...s.teams, t] }, null, `Team added: ${t.code}`)); say(`Team ${t.code} added.`); return true; },
+      addCycle(c) { if (!(isAdmin || isSecops)) return deny("manage cycles"); setState(s => log({ ...s, cycles: [...s.cycles, c] }, null, `Cycle added: ${c.name}`)); say(`${c.name} added.`); return true; },
+      setCheckVersion(version) { if (!(isAdmin || isSecops)) return deny("change the check file"); setState(s => log({ ...s, checkFile: { ...s.checkFile, version, updatedOn: TODAY, by: me.name } }, null, "", { field: "checkVersion", label: "Check file version", from: s.checkFile.version, to: version })); say(`Check file is now version ${version}. Owners download this one from today.`); return true; },
+      importSample() { if (!isAdmin) return deny("import apps"); setState(s => log({ ...s, imported: true, apps: IMPORT_ROWS.filter(r => !s.apps.some(a => a.id === r.id)).reduce((all, r) => [...all, { ...r, gid: nextGid(all), ...born() }], s.apps), teams: s.teams }, null, `Imported ${IMPORT_ROWS.length} apps from a CSV`)); return true; },
       setFindingStatus(f, status) {
         const a = appById(f.appId);
         const ok = isSecops || (manages(a) && OWNER_STATUSES.includes(status));
         if (!ok) return deny("set that status");
-        setState(s => log({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, status, notes: [...x.notes, { by: me.name, date: TODAY, text: `Status → ${status}` }] } : x) }, f.appId, `${f.fid} set to ${status}`));
+        if (status === f.status) return true;
+        setState(s => touch(s, f, x => ({ status, notes: [...x.notes, { by: me.name, date: TODAY, text: `Status → ${status}`, auto: true }] }), "", { field: "status", label: `${fnum(f)} status`, from: f.status, to: status }));
+        return true;
+      },
+      // A comment can be edited or deleted only by the person who wrote it. Automatic entries (status changes, confirmed dates) can't be edited.
+      editNote(f, i, text) {
+        const c = f.notes[i];
+        if (!c || c.auto || c.by !== me.name || !canDetail(appById(f.appId))) return deny("edit this comment");
+        if (!text.trim()) return false;
+        setState(s => touch(s, f, x => ({ notes: x.notes.map((n, k) => k === i ? { ...n, text: text.trim(), edited: TODAY } : n) }), `Edited their own comment on ${fnum(f)}`));
+        return true;
+      },
+      deleteNote(f, i) {
+        const c = f.notes[i];
+        if (!c || c.auto || c.by !== me.name || !canDetail(appById(f.appId))) return deny("delete this comment");
+        setState(s => touch(s, f, x => ({ notes: x.notes.filter((_, k) => k !== i) }), `Deleted their own comment on ${fnum(f)}`));
         return true;
       },
       addNote(f, text) {
-        if (!(canEdit(appById(f.appId)) && canDetail(appById(f.appId)))) return deny("add a note here");
-        setState(s => ({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, notes: [...x.notes, { by: me.name, date: TODAY, text }] } : x) }));
+        if (!(canEdit(appById(f.appId)) && canDetail(appById(f.appId)))) return deny("comment here");
+        setState(s => touch(s, f, x => ({ notes: [...x.notes, { by: me.name, date: TODAY, text }] }), `Commented on ${fnum(f)}`));
         return true;
+      },
+      // SecOps can add a finding by hand (something they found themselves, outside a self-check).
+      addFinding(a, form) {
+        if (!isSecops) return deny("add a finding");
+        if (!form.title.trim() || !form.check || !form.result) return false;
+        const dpo = form.category === "DPO", note = form.result === "note";
+        const impact = dpo ? "critical" : note ? "none" : form.impact;
+        const num = Math.max(0, ...findings.map(f => f.num || 0)) + 1;
+        const deadline = note ? null : form.deadline || (impact in SLA ? addWorkingDays(TODAY, SLA[impact]) : null);
+        const f = { id: `${a.id}:manual:${num}`, key: `manual|${num}`, appId: a.id, manual: true, addedBy: me.name, addedOn: TODAY, firstSeen: null, lastSeen: null,
+          fid: `F-${String(num).padStart(4, "0")}`, check: form.check, title: form.title.trim(), result: form.result, impact, ifConfirmed: form.result === "cant_tell",
+          rule: form.rule.trim() || "none", dpo, reportImpact: impact, evidence: form.evidence.trim(), fix: form.fix.trim(), deadline, confirmed: !!deadline,
+          status: "Open", notes: [], dpoDecision: "Pending", num, ...born() };
+        setState(s => log({ ...s, findings: [...s.findings, f] }, a.id, `${f.fid} added by SecOps, by hand`, { findingId: f.id }));
+        say(`${f.fid} added.`);
+        return f.id;
       },
       confirmFixBy(f, deadline) {
         if (!isSecops) return deny("confirm a fix-by date");
-        setState(s => log({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, deadline, confirmed: true, notes: [...x.notes, { by: me.name, date: TODAY, text: `Fix-by confirmed: ${fmtDate(deadline)}` }] } : x) }, f.appId, `${fnum(f)} fix-by confirmed for ${fmtDate(deadline)}`));
+        setState(s => touch(s, f, x => ({ deadline, confirmed: true, notes: [...x.notes, { by: me.name, date: TODAY, text: `Fix-by confirmed: ${fmtDate(deadline)}`, auto: true }] }), "", { field: "deadline", label: `${fnum(f)} fix-by date`, from: f.confirmed ? fmtDate(f.deadline) : `${fmtDate(f.deadline)} (reference)`, to: `${fmtDate(deadline)} (confirmed)` }));
         return true;
       },
       setDpoDecision(f, dpoDecision) {
-        if (!isDpo) return deny("record a DPO decision");
-        setState(s => log({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, dpoDecision } : x) }, f.appId, `DPO decision on ${f.fid}: ${dpoDecision}`));
+        if (!isSecops) return deny("record a DPO decision");
+        if (dpoDecision === f.dpoDecision) return true;
+        setState(s => touch(s, f, { dpoDecision }, "", { field: "dpoDecision", label: `${fnum(f)} DPO decision`, from: f.dpoDecision, to: dpoDecision }));
         return true;
       },
       decide(a, status, reason) {
         if (!isSecops) return deny("record a review decision");
-        setState(s => log({ ...s, apps: s.apps.map(x => x.id === a.id ? { ...x, review: status } : x), reviews: [...s.reviews, { appId: a.id, by: me.name, date: TODAY, status, reason }] }, a.id, `Review status set to ${status}`));
+        setState(s => log({ ...s, apps: s.apps.map(x => x.id === a.id ? { ...x, review: status, ...stamp() } : x), reviews: [...s.reviews, { appId: a.id, by: me.name, date: TODAY, status, reason }] }, a.id, `Review status: “${a.review}” → “${status}”`));
         say(`${a.id} is now “${status}”. The owner has been notified.`);
         return true;
       },
     };
-    return { ...state, role, me, home: NAV[role][0][0], isSecops, isDpo, isLead, isAdmin, isMine, manages, canDetail, canEdit, allSc, scFor, fFor, selfCheckStatus, statusOf, actions, say, appById,
-      go: (view, extra = {}) => { setNav({ view, ...extra }); window.scrollTo(0, 0); } };
-  }, [state, role, me]);
+    // Runs fn now, or asks first when a form on screen has unsaved changes.
+    const guard = (fn, force) => { if (dirty.current.size && !force) setLeave(() => fn); else fn(); };
+    const unsaved = (id, on) => { on ? dirty.current.add(id) : dirty.current.delete(id); };
+    return { ...state, role, me, home: acc.nav[0]?.[0] || "myapps", guard, unsaved, userDisabled, isSecops, isLead, isAdmin, isMine, manages, coLeads, canDetail, canEdit, allSc, scFor, fFor, selfCheckStatus, statusOf, actions, say, appById,
+      go: (view, extra = {}, force) => guard(() => { dirty.current.clear(); setNav({ view, ...extra }); window.scrollTo(0, 0); }, force) };
+  }, [state, role, me, acc.held.join("|"), acc.blocked]);
 
-  const switchRole = (r) => { setRole(r); setNav({ view: NAV[r][0][0] }); };
+  const switchRole = (r) => ctx.guard(() => { dirty.current.clear(); setRole(r); setNav({ view: access(state, r).nav[0]?.[0] || "myapps" }); });
   const queueCount = state.apps.filter(a => ctx.scFor(a.id) && ["Not started", "In review"].includes(a.review)).length;
   const myOpen = state.findings.filter(f => isOpen(f) && ctx.manages(ctx.appById(f.appId))).length;
   const counts = { queue: queueCount, myapps: myOpen || null, dpo: state.findings.filter(f => f.dpo && f.dpoDecision === "Pending").length };
@@ -142,7 +281,7 @@ export default function GroveV2() {
           </div>
         </div>
         <nav style={{ padding: "6px 10px", flex: 1 }}>
-          {NAV[role].map(([id, label]) => {
+          {acc.nav.map(([id, label]) => {
             const active = nav.view === id;
             return (
               <button key={id} onClick={() => ctx.go(id)} style={{ fontFamily: FF, width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", textAlign: "left", fontSize: 14,
@@ -156,7 +295,7 @@ export default function GroveV2() {
         </nav>
         <div style={{ padding: 14, borderTop: `1px solid ${C.mushroom200}` }}>
           <div style={{ fontSize: 11, fontWeight: 600, color: C.mushroom500, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>Prototype · view as</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 2, background: C.mushroom100, borderRadius: DS.radius.md, padding: 2 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 2, background: C.mushroom100, borderRadius: DS.radius.md, padding: 2 }}>
             {Object.keys(NAV).map(r => (
               <button key={r} onClick={() => switchRole(r)} style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, padding: "6px 2px", whiteSpace: "nowrap", border: "none", borderRadius: DS.radius.sm, cursor: "pointer",
                 background: role === r ? C.white : "transparent", color: role === r ? C.kangkong600 : C.mushroom500, boxShadow: role === r ? DS.shadow.sm : "none" }}>{ROLE_LABEL[r]}</button>
@@ -175,10 +314,27 @@ export default function GroveV2() {
             <Badge label="Prototype · made-up data · nothing is saved" tone="neutral" />
             <Badge label={`${CYCLE.name}: review ${fmtDate(CYCLE.reviewFrom)} – ${fmtDate(CYCLE.reviewTo)}`} tone="info" />
           </div>
-          <View key={`${role}:${nav.view}:${nav.appId || ""}:${nav.tab || ""}:${nav.findingId || ""}`} ctx={ctx} nav={nav} />
+          {acc.blocked ? (
+            <div style={{ maxWidth: 520, margin: "80px auto", background: C.white, border: `1px solid ${C.mushroom200}`, borderRadius: DS.radius.lg, padding: 28, boxShadow: DS.shadow.sm }}>
+              <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Your account is disabled</div>
+              <div style={{ fontSize: 14, lineHeight: 1.55, color: C.mushroom700 }}>You can't open Grove with this account. Nothing of yours was deleted: your apps, comments and history are kept. If you think this is a mistake, ask a Grove Admin to enable your account.</div>
+            </div>
+          ) : <View key={`${role}:${nav.view}:${nav.appId || ""}:${nav.tab || ""}:${nav.findingId || ""}`} ctx={ctx} nav={nav} />}
         </div>
       </main>
 
+      {leave && (
+        <div role="dialog" aria-modal="true" aria-label="Unsaved changes" style={{ position: "fixed", inset: 0, background: "rgba(32,30,24,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60 }}>
+          <div style={{ width: 420, background: C.white, borderRadius: DS.radius.lg, padding: 24, boxShadow: DS.shadow.xl }}>
+            <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>You have unsaved changes</div>
+            <div style={{ fontSize: 14, lineHeight: 1.5, color: C.mushroom700, marginBottom: 18 }}>If you leave now, the changes you haven't saved will be lost.</div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <Btn onClick={() => { const fn = leave; setLeave(null); dirty.current.clear(); fn(); }}>Leave without saving</Btn>
+              <Btn kind="primary" onClick={() => setLeave(null)}>Stay and keep editing</Btn>
+            </div>
+          </div>
+        </div>
+      )}
       {toast && (
         <div role="status" style={{ position: "fixed", bottom: 24, left: "50%", transform: "translateX(-50%)", fontFamily: FF, fontSize: 13, fontWeight: 500, color: C.white,
           background: toast.tone === "danger" ? C.tomato600 : C.mushroom900, padding: "10px 18px", borderRadius: DS.radius.md, boxShadow: DS.shadow.lg, zIndex: 50 }}>{toast.text}</div>
