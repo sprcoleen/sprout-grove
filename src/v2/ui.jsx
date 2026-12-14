@@ -1,0 +1,178 @@
+import React, { useState } from "react";
+import { DS, C, FF, MONO } from "./tokens.js";
+import { fmtDate, isOverdue, isOpen, TODAY, daysBetween } from "./mock.js";
+
+const TONES = {
+  neutral: [C.mushroom100, C.mushroom700], success: [C.kangkong100, C.kangkong700], danger: [C.tomato100, C.tomato600],
+  pending: [C.mango100, C.mango700], info: [C.blueberry100, C.blueberry500], accent: [C.ubas100, C.ubas500], warn: [C.carrot100, C.carrot500],
+};
+
+export function Badge({ label, tone = "neutral", size = "sm", dot, title }) {
+  const [bg, fg] = TONES[tone] || TONES.neutral;
+  return (
+    <span title={title} style={{ fontFamily: FF, display: "inline-flex", alignItems: "center", gap: 5, background: bg, color: fg, borderRadius: DS.radius.full,
+      padding: size === "sm" ? "2px 9px" : "4px 12px", fontSize: size === "sm" ? 11 : 13, fontWeight: 600, whiteSpace: "nowrap", lineHeight: 1.5 }}>
+      {dot && <span style={{ width: 6, height: 6, borderRadius: DS.radius.full, background: fg }} />}{label}
+    </span>
+  );
+}
+
+export function Btn({ children, kind = "secondary", onClick, disabled, small, style }) {
+  const [hover, setHover] = useState(false);
+  const kinds = {
+    primary: { background: hover ? C.kangkong600 : C.kangkong500, color: C.white, border: `1px solid ${hover ? C.kangkong600 : C.kangkong500}` },
+    secondary: { background: hover ? C.mushroom100 : C.white, color: C.mushroom800, border: `1px solid ${C.mushroom300}` },
+    danger: { background: hover ? C.tomato600 : C.tomato500, color: C.white, border: `1px solid ${C.tomato500}` },
+    ghost: { background: hover ? C.mushroom100 : "transparent", color: C.kangkong600, border: "1px solid transparent" },
+  };
+  return (
+    <button onClick={disabled ? undefined : onClick} disabled={disabled} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      style={{ fontFamily: FF, fontSize: small ? 12 : 13, fontWeight: 600, padding: small ? "5px 10px" : "8px 14px", borderRadius: DS.radius.md,
+        cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1, transition: "all 0.15s", ...kinds[kind], ...style }}>
+      {children}
+    </button>
+  );
+}
+
+export function Card({ children, style, onClick, pad = 18 }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <div onClick={onClick} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      style={{ fontFamily: FF, background: C.white, border: `1px solid ${C.mushroom200}`, borderRadius: DS.radius.lg, padding: pad,
+        boxShadow: onClick && hover ? DS.shadow.md : DS.shadow.sm, cursor: onClick ? "pointer" : "default", transition: "box-shadow 0.15s", ...style }}>
+      {children}
+    </div>
+  );
+}
+
+export const H1 = ({ children, sub, right }) => (
+  <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, marginBottom: 20 }}>
+    <div>
+      <h1 style={{ fontFamily: FF, fontSize: 24, fontWeight: 700, color: C.mushroom900, margin: 0 }}>{children}</h1>
+      {sub && <div style={{ fontFamily: FF, fontSize: 14, color: C.mushroom600, marginTop: 4, maxWidth: 720 }}>{sub}</div>}
+    </div>
+    {right}
+  </div>
+);
+export const H2 = ({ children, right, style }) => (
+  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "0 0 10px", ...style }}>
+    <h2 style={{ fontFamily: FF, fontSize: 15, fontWeight: 700, color: C.mushroom900, margin: 0 }}>{children}</h2>{right}
+  </div>
+);
+export const Label = ({ children }) => <div style={{ fontFamily: FF, fontSize: 11, fontWeight: 600, color: C.mushroom500, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 3 }}>{children}</div>;
+export const Muted = ({ children, style }) => <span style={{ fontFamily: FF, fontSize: 13, color: C.mushroom600, ...style }}>{children}</span>;
+export const Mono = ({ children, style }) => <span style={{ fontFamily: MONO, fontSize: 12, color: C.mushroom800, ...style }}>{children}</span>;
+
+const inputStyle = (warn) => ({ fontFamily: FF, fontSize: 13, color: C.mushroom900, background: warn ? C.mango50 : C.white, border: `1px solid ${warn ? C.mango500 : C.mushroom300}`,
+  borderRadius: DS.radius.md, padding: "7px 10px", width: "100%", boxSizing: "border-box", outline: "none" });
+
+export function Select({ value, onChange, options, warn, disabled, style }) {
+  const known = options.includes(value);
+  return (
+    <select value={value || ""} disabled={disabled} onChange={e => onChange(e.target.value)} style={{ ...inputStyle(warn), cursor: disabled ? "not-allowed" : "pointer", ...style }}>
+      {!known && <option value={value || ""}>{value || "Choose…"}</option>}
+      {options.map(o => <option key={o} value={o}>{o}</option>)}
+    </select>
+  );
+}
+export function Input({ value, onChange, placeholder, disabled, style, onEnter }) {
+  return <input value={value || ""} disabled={disabled} placeholder={placeholder} onChange={e => onChange(e.target.value)}
+    onKeyDown={e => e.key === "Enter" && onEnter && onEnter()} style={{ ...inputStyle(false), ...style }} />;
+}
+
+export function Chip({ label, active, onClick }) {
+  return (
+    <button onClick={onClick} style={{ fontFamily: FF, fontSize: 12, fontWeight: active ? 600 : 400, padding: "5px 12px", borderRadius: DS.radius.full, cursor: "pointer",
+      background: active ? C.kangkong50 : C.white, color: active ? C.kangkong700 : C.mushroom700, border: `1px solid ${active ? C.kangkong500 : C.mushroom300}`, transition: "all 0.15s" }}>
+      {label}
+    </button>
+  );
+}
+
+export function Tabs({ tabs, value, onChange }) {
+  return (
+    <div style={{ display: "flex", gap: 4, borderBottom: `1px solid ${C.mushroom200}`, marginBottom: 20 }}>
+      {tabs.map(t => (
+        <button key={t.id} onClick={() => onChange(t.id)} style={{ fontFamily: FF, fontSize: 14, fontWeight: value === t.id ? 600 : 400, padding: "10px 14px", cursor: "pointer",
+          background: "transparent", border: "none", borderBottom: `2px solid ${value === t.id ? C.kangkong500 : "transparent"}`, color: value === t.id ? C.kangkong700 : C.mushroom600, marginBottom: -1 }}>
+          {t.label}{t.count != null && <span style={{ marginLeft: 6, fontSize: 11, background: C.mushroom100, color: C.mushroom700, borderRadius: DS.radius.full, padding: "1px 7px" }}>{t.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Banner({ tone = "info", title, children, right }) {
+  const t = { danger: [C.tomato100, C.tomato500, C.tomato600], pending: [C.mango50, C.mango500, C.mango700], info: [C.blueberry100, C.blueberry400, C.blueberry500], success: [C.kangkong50, C.kangkong300, C.kangkong700] }[tone];
+  return (
+    <div style={{ fontFamily: FF, background: t[0], border: `1px solid ${t[1]}`, borderRadius: DS.radius.lg, padding: "12px 16px", marginBottom: 16, display: "flex", gap: 16, alignItems: "center", justifyContent: "space-between" }}>
+      <div>
+        {title && <div style={{ fontSize: 14, fontWeight: 700, color: t[2] }}>{title}</div>}
+        <div style={{ fontSize: 13, color: C.mushroom800, marginTop: title ? 2 : 0, lineHeight: 1.5 }}>{children}</div>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+// ── Table ─────────────────────────────────────────────────────────────────────
+export const th = { fontFamily: FF, fontSize: 11, fontWeight: 600, color: C.mushroom600, textTransform: "uppercase", letterSpacing: 0.4, textAlign: "left", padding: "10px 12px", borderBottom: `1px solid ${C.mushroom200}`, background: C.mushroom50, whiteSpace: "nowrap" };
+export const td = { fontFamily: FF, fontSize: 13, color: C.mushroom900, padding: "10px 12px", borderBottom: `1px solid ${C.mushroom100}`, verticalAlign: "middle" };
+export function Table({ head, children, empty }) {
+  return (
+    <div style={{ background: C.white, border: `1px solid ${C.mushroom200}`, borderRadius: DS.radius.lg, overflow: "auto", boxShadow: DS.shadow.sm }}>
+      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+        <thead><tr>{head.map((h, i) => <th key={i} style={th}>{h}</th>)}</tr></thead>
+        <tbody>{children}</tbody>
+      </table>
+      {empty && <div style={{ fontFamily: FF, fontSize: 13, color: C.mushroom500, padding: 24, textAlign: "center" }}>{empty}</div>}
+    </div>
+  );
+}
+export function Row({ children, onClick }) {
+  const [hover, setHover] = useState(false);
+  return <tr onClick={onClick} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} style={{ cursor: onClick ? "pointer" : "default", background: hover && onClick ? C.mushroom50 : "transparent" }}>{children}</tr>;
+}
+export const Stat = ({ label, value, tone, sub }) => (
+  <Card pad={16} style={{ flex: 1, minWidth: 150 }}>
+    <Label>{label}</Label>
+    <div style={{ fontFamily: FF, fontSize: 28, fontWeight: 700, color: tone === "danger" ? C.tomato600 : tone === "pending" ? C.mango700 : tone === "success" ? C.kangkong600 : C.mushroom900 }}>{value}</div>
+    {sub && <Muted style={{ fontSize: 12 }}>{sub}</Muted>}
+  </Card>
+);
+
+// ── Domain chips ──────────────────────────────────────────────────────────────
+export const AppId = ({ id }) => <span style={{ fontFamily: MONO, fontSize: 12, fontWeight: 500, color: C.mushroom700, background: C.mushroom100, borderRadius: DS.radius.sm, padding: "2px 6px", whiteSpace: "nowrap" }}>{id}</span>;
+export const PriorityBadge = ({ p }) => <Badge label={p} tone={{ Critical: "danger", High: "warn" }[p] || "neutral"} />;
+export const ReviewBadge = ({ s }) => <Badge dot label={s} tone={{ "Approved": "success", "Approved + fix-by": "pending", "Excluded (fixes required)": "danger", "In review": "info" }[s] || "neutral"} />;
+const VERDICT = { exclude: ["Exclude: fix before approval", "danger"], secops_review: ["SecOps review needed", "accent"], approve_with_fix_by: ["Approve with fix-by date", "pending"], no_issues: ["No issues found", "success"] };
+export const VerdictBadge = ({ sc, size }) => sc ? (
+  <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+    <Badge size={size} label={VERDICT[sc.verdict]?.[0] || sc.verdict} tone={VERDICT[sc.verdict]?.[1]} />
+    {sc.urgent && <Badge size={size} label="URGENT" tone="danger" dot />}
+  </span>
+) : null;
+export function SelfCheckCell({ status, sc }) {
+  if (sc) return <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><VerdictBadge sc={sc} /><Muted style={{ fontSize: 12 }}>{fmtDate(sc.runDate)}</Muted></span>;
+  if (status === "Missing") return <Badge label="Missing (past due)" tone="danger" />;
+  if (status === "Not received") return <Badge label="Not received" tone="pending" />;
+  return <Muted style={{ fontSize: 12 }}>Not required</Muted>;
+}
+export const ResultBadge = ({ r }) => <Badge label={{ blocker: "Blocker", fix_by: "Fix-by", cant_tell: "Can't tell", note: "Note", pass: "Pass", not_applicable: "N/A" }[r] || r}
+  tone={{ blocker: "danger", fix_by: "pending", cant_tell: "accent", note: "neutral", pass: "success", not_applicable: "neutral" }[r]} />;
+export const ImpactText = ({ f }) => <span style={{ fontFamily: FF, fontSize: 12, color: f.impact === "critical" || f.impact === "high" ? C.tomato600 : C.mushroom700, fontWeight: 600 }}>{f.ifConfirmed ? `if confirmed: ${f.impact}` : f.impact}</span>;
+export const StatusBadge = ({ s }) => <Badge label={s} tone={{ "Open": "neutral", "Fixing": "info", "Fixed – awaiting SecOps": "pending", "Verified": "success", "Risk accepted": "accent", "Not reproduced on re-run": "pending" }[s]} />;
+export function Deadline({ f }) {
+  if (!f.deadline) return <Muted style={{ fontSize: 12 }}>No deadline</Muted>;
+  if (!isOpen(f)) return <Muted style={{ fontSize: 12 }}>{fmtDate(f.deadline)}</Muted>;
+  const d = daysBetween(TODAY, f.deadline);
+  const over = isOverdue(f);
+  return <span style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, color: over || d <= 0 ? C.tomato600 : d <= 7 ? C.carrot500 : C.mushroom800, whiteSpace: "nowrap" }}>
+    {f.impact === "critical" && !over ? "Immediately" : fmtDate(f.deadline)}{over ? ` · ${-d} days overdue` : d > 0 ? ` · ${d} days` : ""}
+  </span>;
+}
+export const DL = ({ items }) => (
+  <div style={{ display: "grid", gridTemplateColumns: "170px 1fr", rowGap: 8, columnGap: 12 }}>
+    {items.filter(Boolean).map(([k, v]) => <React.Fragment key={k}><Muted>{k}</Muted><div style={{ fontFamily: FF, fontSize: 13, color: C.mushroom900, lineHeight: 1.5 }}>{v}</div></React.Fragment>)}
+  </div>
+);
