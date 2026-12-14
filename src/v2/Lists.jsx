@@ -45,10 +45,10 @@ export function Register({ ctx }) {
   const order = ["act", "answer", "passed", "none", "na"];
   const all = ctx.apps.map(a => ({ a, s: ctx.statusOf(a), sc: ctx.scFor(a.id), open: ctx.fFor(a.id).filter(isOpen).length, detail: ctx.canDetail(a) }));
   const rows = all.filter(({ a, s }) => (v.team === "All teams" || a.team === v.team) && (v.owner === "All owners" || a.owner === v.owner) && (v.prio === "All" || a.priority === v.prio) &&
-    (v.status === "All" || STATUS[s.key].label === v.status) && (!v.q || `${a.id} ${a.name}`.toLowerCase().includes(v.q.toLowerCase())))
+    (v.status === "All" || STATUS[s.key].label === v.status) && (!v.q || `${a.id} ${a.gid} ${a.name} ${(a.formerIds || []).join(" ")}`.toLowerCase().includes(v.q.toLowerCase())))
     .sort((x, y) => order.indexOf(x.s.key) - order.indexOf(y.s.key) || PRIORITIES.indexOf(x.a.priority) - PRIORITIES.indexOf(y.a.priority) || x.a.id.localeCompare(y.a.id));
-  const doExport = () => exportCsv("grove-apps.csv", ["ID", "App", "Team", "Owner", "Priority", "Status", "Last check", "Open findings"],
-    rows.map(({ a, s, sc, open, detail }) => [a.id, a.name, a.team, a.owner, a.priority, STATUS[s.key].label, sc ? sc.runDate : "", detail ? open : ""]));
+  const doExport = () => exportCsv("grove-apps.csv", ["Grove ID", "Team ID", "App", "Team", "Owner", "Priority", "Status", "Last check", "Open findings"],
+    rows.map(({ a, s, sc, open, detail }) => [a.gid, a.id, a.name, a.team, a.owner, a.priority, STATUS[s.key].label, sc ? sc.runDate : "", detail ? open : ""]));
   return (
     <>
       <H1 sub="Every team-built app on the register. Open one to see its checks and upload a new one."
@@ -58,14 +58,14 @@ export function Register({ ctx }) {
         <Filter label="Owner" width={220}><Select value={v.owner} onChange={set("owner")} options={["All owners", ...uniq(ctx.apps.map(a => a.owner))]} /></Filter>
         <Filter label="Priority" width={150}><Select value={v.prio} onChange={set("prio")} options={["All", ...PRIORITIES]} /></Filter>
         <Filter label="Status" width={170}><Select value={v.status} onChange={set("status")} options={["All", ...order.map(k => STATUS[k].label)]} /></Filter>
-        <Filter label="Search" width={170}><Input value={v.q} onChange={set("q")} placeholder="ID or name" /></Filter>
+        <Filter label="Search" width={170}><Input value={v.q} onChange={set("q")} placeholder="ID, Grove ID or name" /></Filter>
         <Btn onClick={() => setV(init)}>Clear</Btn>
       </FilterCard>
       <Muted style={{ display: "block", marginBottom: 8 }}>{rows.length} app{rows.length === 1 ? "" : "s"}</Muted>
       <Table head={["ID", "App", "Team", "Owner", "Priority", "Status", "Last check", "Open"]} empty={rows.length ? null : "No apps match."}>
         {rows.map(({ a, s, sc, open, detail }) => (
           <Row key={a.id} onClick={() => ctx.go("app", { appId: a.id })}>
-            <td style={{ ...td, fontWeight: 700, whiteSpace: "nowrap", verticalAlign: "top" }}>{a.id}</td>
+            <td style={{ ...td, whiteSpace: "nowrap", verticalAlign: "top" }}><div style={{ fontWeight: 700 }}>{a.id}</div><Muted style={{ fontSize: 11 }}>{a.gid}</Muted></td>
             <td style={{ ...td, verticalAlign: "top" }}>{a.name}</td>
             <td style={{ ...td, verticalAlign: "top" }}>{a.team}</td>
             <td style={{ ...td, verticalAlign: "top" }}>{a.owner || "Not stated"}</td>

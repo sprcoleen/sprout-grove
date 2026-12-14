@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { DS, C, FF } from "./tokens.js";
-import { PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate, IMPORT_ROWS, appStatus, fnum, emailOf } from "./mock.js";
+import { PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate, IMPORT_ROWS, appStatus, fnum, emailOf, nextAppId, nextGid } from "./mock.js";
 import { RegisterApp } from "./RegisterApp.jsx";
 import { Dashboard } from "./Dashboard.jsx";
 import { AdminView } from "./AdminViews.jsx";
@@ -48,14 +48,28 @@ export default function GroveV2() {
       updateApp(id, patch, text) {
         const a = appById(id);
         const secopsOnly = ["priority", "review", "linkCheck", "secopsNotes"].some(k => k in patch);
-        if (secopsOnly ? !isSecops : !canEdit(a)) return deny("change this");
+        // App name, team, owner email and "what it does" are open to every signed-in person (product owner's decision).
+        const open = Object.keys(patch).every(k => ["name", "ownerEmail", "purpose"].includes(k));
+        if ("team" in patch || "id" in patch) return deny("change the team this way");
+        if (!a || (secopsOnly ? !isSecops : !(open || canEdit(a)))) return deny("change this");
         setState(s => log({ ...s, apps: s.apps.map(x => x.id === id ? { ...x, ...patch } : x) }, id, text || `Changed ${Object.keys(patch).join(", ")}`));
         return true;
       },
+      // Moving an app to another team gives it that team's next ID. Open to every signed-in person (product owner's decision).
+      changeTeam(oldId, team) {
+        const a = appById(oldId);
+        if (!a || !state.teams.some(t => t.code === team) || team === a.team) return deny("move this app to that team");
+        const id = nextAppId(apps, team);
+        const re = (x) => x.appId === oldId ? { ...x, appId: id } : x;
+        setState(s => log({ ...s, apps: s.apps.map(x => x.id === oldId ? { ...x, id, team, formerIds: [...(x.formerIds || []), oldId] } : x),
+          findings: s.findings.map(re), selfChecks: s.selfChecks.map(re), reviews: s.reviews.map(re), activity: s.activity.map(re), uploads: s.uploads.map(re) },
+          id, `Moved from ${a.team} to ${team}. Team ID changed from ${oldId} to ${id}; Grove ID ${a.gid} unchanged`));
+        say(`Moved to ${team}. The team ID is now ${id} (was ${oldId}). Grove ID ${a.gid} is unchanged.`);
+        return id;
+      },
       addApp(form) {
-        const n = Math.max(0, ...apps.filter(a => a.team === form.team).map(a => parseInt(a.id.split("-")[1], 10))) + 1;
-        const id = `${form.team}-${String(n).padStart(2, "0")}`;
-        const a = { id, backup: "", priority: "High", review: "Not started", linkCheck: "Not checked", secopsNotes: "", usedBy: "", runs: "", link: "", backend: "", data: "", ai: "", connects: "", inUse: "Yes, live", purpose: "", ...form };
+        const id = nextAppId(apps, form.team);
+        const a = { id, backup: "", priority: "High", review: "Not started", linkCheck: "Not checked", secopsNotes: "", usedBy: "", runs: "", link: "", backend: "", data: "", ai: "", connects: "", inUse: "Yes, live", purpose: "", ...form, gid: nextGid(apps) };
         setState(s => log({ ...s, apps: [...s.apps, a] }, id, `Registered by ${me.name} · priority set to ${a.priority}`));
         say(`Registered as ${id} · ${a.priority}. SecOps can change the priority.`);
         return id;
@@ -63,7 +77,7 @@ export default function GroveV2() {
       upload(a, fileName, report) {
         if (!(manages(a) || isSecops)) return deny("upload a report for this app");
         setState(s => {
-          const out = ingest(report, fileName, s.findings, me.name);
+          const out = ingest({ ...report, app_id: a.id }, fileName, s.findings, me.name);
           return log({ ...s, findings: out.findings, selfChecks: [...s.selfChecks.filter(x => x.id !== out.sc.id), out.sc],
             uploads: [...s.uploads, { date: TODAY, by: me.name, appId: a.id, file: fileName, ok: true, reason: "" }] }, a.id, `Uploaded ${fileName}`);
         });
@@ -76,7 +90,7 @@ export default function GroveV2() {
       addTeam(t) { if (!isAdmin) return deny("manage teams"); if (state.teams.some(x => x.code === t.code)) { say(`${t.code} is already a team.`, "danger"); return false; } setState(s => ({ ...s, teams: [...s.teams, t] })); say(`Team ${t.code} added.`); return true; },
       addCycle(c) { if (!(isAdmin || isSecops)) return deny("manage cycles"); setState(s => ({ ...s, cycles: [...s.cycles, c] })); say(`${c.name} added.`); return true; },
       setCheckVersion(version) { if (!(isAdmin || isSecops)) return deny("change the check file"); setState(s => ({ ...s, checkFile: { ...s.checkFile, version, updatedOn: TODAY, by: me.name } })); say(`Check file is now version ${version}. Owners download this one from today.`); return true; },
-      importSample() { if (!isAdmin) return deny("import apps"); setState(s => ({ ...s, imported: true, apps: [...s.apps, ...IMPORT_ROWS.filter(r => !s.apps.some(a => a.id === r.id))], teams: s.teams })); return true; },
+      importSample() { if (!isAdmin) return deny("import apps"); setState(s => ({ ...s, imported: true, apps: IMPORT_ROWS.filter(r => !s.apps.some(a => a.id === r.id)).reduce((all, r) => [...all, { ...r, gid: nextGid(all) }], s.apps), teams: s.teams })); return true; },
       setFindingStatus(f, status) {
         const a = appById(f.appId);
         const ok = isSecops || (manages(a) && OWNER_STATUSES.includes(status));

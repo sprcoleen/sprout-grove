@@ -22,33 +22,34 @@ const verdictLine = (sc) => { const c = sc.counts || {}; return [[c.blocker, "bl
 // One app, laid out as in Grove Lite: header, facts, owner, latest self-check, findings, check history.
 export function AppPage({ ctx, nav }) {
   const app = ctx.appById(nav.appId);
-  const norm = (t) => (!t || t === "findings" ? "overview" : t);
+  const norm = (t) => (!t || t === "findings" || t === "answers" ? "overview" : t);
   const [tab, setTabRaw] = useState(norm(nav.tab));
+  const [editing, setEditing] = useState(nav.tab === "answers");
   if (!app) return <Muted>App not found.</Muted>;
-  const setTab = (t) => { setTabRaw(norm(t)); window.scrollTo(0, 0); };
+  const setTab = (t) => { setTabRaw(norm(t)); setEditing(t === "answers"); window.scrollTo(0, 0); };
   const detail = ctx.canDetail(app), s = ctx.statusOf(app);
   const canUpload = (ctx.manages(app) || ctx.isSecops) && needsSelfCheck(app);
-  const tabs = [{ id: "overview", label: "App" }, { id: "answers", label: ctx.canEdit(app) ? "Edit register answers" : "Register answers", count: incompleteFields(app).length || null },
+  const tabs = [{ id: "overview", label: "App details", count: (ctx.canEdit(app) && incompleteFields(app).length) || null },
     ...(detail ? [{ id: "check", label: "Self-check and upload" }, { id: "history", label: "Activity" }] : [])];
   return (
     <>
       <Btn small onClick={() => ctx.go("register")}>Back</Btn>
       <h1 style={{ fontFamily: FF, fontSize: 28, fontWeight: 700, margin: "12px 0 8px", color: C.mushroom900 }}>{app.id} {app.name}</h1>
+      <Muted style={{ fontSize: 12, display: "block", margin: "-4px 0 8px" }}>Grove ID <Mono>{app.gid}</Mono> · permanent{app.formerIds?.length > 0 && ` · team ID was ${app.formerIds.join(", ")} before it moved teams`}</Muted>
       <div style={{ fontFamily: FF, fontSize: 14, display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, background: C.mushroom100, borderRadius: DS.radius.full, padding: "2px 10px" }}><Dot color={STATUS[s.key].color} />{STATUS[s.key].label}</span>
         {detail && s.reason && <span>· {s.reason}</span>}
       </div>
       {canUpload && tab !== "check" && <div style={{ marginBottom: 14 }}><Btn kind="primary" onClick={() => setTab("check")}>Upload a self-check for this app</Btn></div>}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
-      {tab === "overview" && <Overview ctx={ctx} app={app} setTab={setTab} />}
-      {tab === "answers" && <AnswersTab ctx={ctx} app={app} />}
+      {tab === "overview" && <Overview ctx={ctx} app={app} setTab={setTab} editing={editing} setEditing={setEditing} />}
       {tab === "check" && detail && <CheckTab ctx={ctx} app={app} sc={ctx.scFor(app.id)} setTab={setTab} />}
       {tab === "history" && detail && <HistoryTab ctx={ctx} app={app} />}
     </>
   );
 }
 
-function Overview({ ctx, app, setTab }) {
+function Overview({ ctx, app, setTab, editing, setEditing }) {
   const detail = ctx.canDetail(app);
   const checks = ctx.allSc(app.id), sc = checks.slice(-1)[0] || null;
   const fs = ctx.fFor(app.id).slice().sort((a, b) => SEV.indexOf(a.impact) - SEV.indexOf(b.impact) || a.num - b.num);
@@ -77,6 +78,13 @@ function Overview({ ctx, app, setTab }) {
         </Card>
       )}
 
+      {(
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: -4 }}>
+          <Muted style={{ fontSize: 12 }}>{editing ? "Changes save as you make them." : ctx.canEdit(app) && incompleteFields(app).length ? `${incompleteFields(app).length} detail${incompleteFields(app).length === 1 ? "" : "s"} still to confirm.` : ""}</Muted>
+          <Btn small kind={editing ? "primary" : "secondary"} onClick={() => setEditing(!editing)}>{editing ? "Done" : "Edit details"}</Btn>
+        </div>
+      )}
+      {editing ? <div><AnswersTab ctx={ctx} app={app} /></div> : <>
       <Card>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", columnGap: 20 }}>
           <Fact label="Team">{app.team}</Fact><Fact label="Priority">{app.priority}</Fact><Fact label="Still in use">{app.inUse || "Not stated"}</Fact><Fact label="Used by">{app.usedBy || "Not stated"}</Fact>
@@ -96,6 +104,7 @@ function Overview({ ctx, app, setTab }) {
           {noOwner && <Muted style={{ fontSize: 12 }}> · no owner yet: the first person to upload a check becomes the owner once SecOps confirms</Muted>}</div>
         <div style={{ fontSize: 14, marginTop: 4 }}>Backup: {app.backup || "none named"}</div>
       </Card>
+      </>}
 
       {!detail ? (
         <Card><H2>{sc ? `Self-check received, ${shortDate(sc.runDate)}` : "No self-check yet"}</H2>

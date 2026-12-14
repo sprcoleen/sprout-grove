@@ -48,6 +48,14 @@ export function suggestPriority(f) {
   if (real || outside || /^Backend|Not sure/.test(f.backend || "") || /^Yes|Not sure/.test(f.ai || "")) return "High";
   return "Standard";
 }
+// Every app has a permanent Grove ID that never changes and is never reused; the team ID is the label that follows the app's team.
+export const nextGid = (apps) => `GRV-${String(Math.max(0, ...apps.map(a => parseInt((a.gid || "GRV-0").split("-")[1], 10))) + 1).padStart(4, "0")}`;
+// The next free ID for a team. Numbers are never reused, including ones an app left behind when it moved teams.
+export function nextAppId(apps, team) {
+  const used = apps.flatMap(a => [a.id, ...(a.formerIds || [])]).filter(id => id.startsWith(team + "-")).map(id => id.split("-")[1]);
+  const n = Math.max(0, ...used.map(x => parseInt(x, 10))) + 1;
+  return `${team}-${String(n).padStart(Math.max(2, ...used.map(x => x.length)), "0")}`;
+}
 export const PRIORITIES = ["Critical", "High", "Standard", "Retire / confirm"];
 export const REVIEW_STATUSES = ["Not started", "In review", "Approved", "Approved + fix-by", "Excluded (fixes required)", "Retired"];
 export const LINK_CHECKS = ["Not checked", "Login required", "Exposed", "Not reachable"];
@@ -112,21 +120,24 @@ export const FILE_RE = /^SECURITY-CHECK_([A-Z]+-\d+)_([A-Za-z0-9]{1,30})_(\d{4}-
 // Validate an uploaded report (PRD §4.2). Returns { ok, error?, warn?, report? }.
 export function validateUpload(fileName, text, app, currentVersion = CHECK_VERSION) {
   const m = FILE_RE.exec(fileName);
-  if (!m) return { ok: false, error: `The file name doesn't match the pattern. Expected something like SECURITY-CHECK_${app.id}_${app.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 30)}_${TODAY}.md` };
+  if (!m) return { ok: false, error: `The file name doesn't match the pattern. Expected something like SECURITY-CHECK_${app.gid}_${app.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 30)}_${TODAY}.md` };
   const blocks = [...text.matchAll(/```json\s*([\s\S]*?)```/g)];
   if (!blocks.length) return { ok: false, error: "Couldn't find the “Data for SecOps” block at the end of the report. Ask Claude to write the report again in the exact format." };
   let report;
   try { report = JSON.parse(blocks[blocks.length - 1][1]); }
   catch (e) { return { ok: false, error: `The “Data for SecOps” block is broken (${e.message}). Ask Claude to fix the JSON block and save the report again.` }; }
-  if (report.app_id !== app.id || m[1] !== app.id) return { ok: false, error: `This report is for ${report.app_id || m[1]}, not ${app.id}. Open that app and upload it there.` };
+  // A report matches its app by the permanent Grove ID, the current team ID, or a team ID the app had before it moved.
+  const ids = [app.gid, app.id, ...(app.formerIds || [])];
+  if (!ids.includes(report.app_id) || !ids.includes(m[1])) return { ok: false, error: `This report is for ${ids.includes(m[1]) ? report.app_id : m[1]}, not ${app.gid} (${app.id}). Open that app and upload it there.` };
+  const usedOld = [report.app_id, m[1]].find(x => (app.formerIds || []).includes(x));
   if (report.claude_account !== "sprout_confirmed") return { ok: false, error: "The report doesn't confirm it was run on Sprout's Claude workspace. Sign in with your Sprout account and run the check again." };
   if (!report.suggested_verdict || !Array.isArray(report.findings)) return { ok: false, error: "The report is missing its verdict or findings list." };
-  let warn = null;
+  let warn = usedOld ? `This report uses ${usedOld}, the team ID this app had before it moved. It still matches, because the Grove ID ${app.gid} doesn't change.` : null;
   if (report.check_version !== currentVersion) warn = `This report used check version ${report.check_version}; the current one is ${currentVersion}. SecOps may ask you to run it again.`;
   const c = report.counts || {};
   const n = (r) => report.findings.filter(f => f.result === r).length;
   if (c.blocker !== n("blocker") || c.fix_by !== n("fix_by") || c.cant_tell !== n("cant_tell")) warn = (warn ? warn + " " : "") + "The counts in the report don't match its findings list. Flagged for SecOps.";
-  return { ok: true, warn, report };
+  return { ok: true, warn, report: { ...report, app_id: app.id } };
 }
 
 // Turn a report's JSON into a self-check record and merge its findings (PRD §9).
@@ -352,7 +363,8 @@ export function initialState() {
     { date: "2026-12-10", by: "Paolo Lim", appId: "MPS-06", file: "ops hub security check.md", ok: false, reason: "File name doesn't match the pattern" },
     { date: "2026-12-11", by: "Miko Cruz", appId: "TC-034", file: "SECURITY-CHECK_TC-034_BiologsUploader_2026-12-11.md", ok: false, reason: "The “Data for SecOps” block is broken" },
   ].sort((a, b) => a.date.localeCompare(b.date));
-  return { apps: APPS, findings, selfChecks, reviews, activity, roles, teams, cycles, checkFile, uploads, imported: false };
+  const withGid = APPS.map((a, i) => ({ ...a, gid: `GRV-${String(i + 1).padStart(4, "0")}` }));
+  return { apps: withGid, findings, selfChecks, reviews, activity, roles, teams, cycles, checkFile, uploads, imported: false };
 }
 
 // Rows the Admin "import" demo adds, shaped like a register sheet export.

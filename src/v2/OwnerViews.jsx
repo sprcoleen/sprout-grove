@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { DS, C, FF, MONO } from "./tokens.js";
 import { FIELDS, PRIORITIES, REVIEW_STATUSES, LINK_CHECKS, OWNER_STATUSES, SECOPS_STATUSES, DPO_DECISIONS, CHECK_NAMES, CYCLE, SLA_LABEL, SAMPLES, TODAY,
-  fmtDate, addDays, isUnconfirmed, needsSelfCheck, incompleteFields, isOpen, validateUpload, ingest, fnum } from "./mock.js";
+  fmtDate, addDays, isUnconfirmed, needsSelfCheck, incompleteFields, isOpen, validateUpload, ingest, fnum, nextAppId } from "./mock.js";
 import { Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Chip, Tabs, Banner, Table, Row, td, AppId, PriorityBadge, ReviewBadge, VerdictBadge, SelfCheckCell,
   ResultBadge, ImpactText, StatusBadge, Deadline, DL, AppStatus } from "./ui.jsx";
 
@@ -41,7 +41,7 @@ export function MyApps({ ctx }) {
         </Banner>
       )}
       <Banner tone="pending" title={`Revalidation is under way: ${fmtDate(CYCLE.reviewFrom)} to ${fmtDate(CYCLE.reviewTo)}`}>
-        Register answers and self-check reports were due {fmtDate(CYCLE.updateBy)}. On {fmtDate(CYCLE.publish)}, apps that pass become the approved list; apps found vulnerable are excluded until fixed.
+        App details and self-check reports were due {fmtDate(CYCLE.updateBy)}. On {fmtDate(CYCLE.publish)}, apps that pass become the approved list; apps found vulnerable are excluded until fixed.
       </Banner>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {mine.map(app => {
@@ -83,38 +83,56 @@ export function MyApps({ ctx }) {
   );
 }
 
+const Section = ({ title, note, children }) => (
+  <div style={{ marginTop: 18 }}>
+    <div style={{ fontFamily: FF, fontSize: 14, fontWeight: 700, color: C.mushroom900, marginBottom: 10 }}>{title}{note && <Muted style={{ fontSize: 12, fontWeight: 400, marginLeft: 8 }}>{note}</Muted>}</div>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px 24px" }}>{children}</div>
+  </div>
+);
+const F = ({ label, hint, wide, children }) => <div style={wide ? { gridColumn: "1 / -1" } : null}><Label>{label}</Label>{children}{hint && <Muted style={{ fontSize: 12 }}>{hint}</Muted>}</div>;
+
 export function AnswersTab({ ctx, app }) {
   const can = ctx.canEdit(app);
   const inc = incompleteFields(app).map(f => f.key);
   const short = app.priority === "Standard" || app.priority === "Retire / confirm";
   const set = (key, label) => (v) => ctx.actions.updateApp(app.id, { [key]: v }, `${label} changed to “${v}”`);
+  const [move, setMove] = useState(null);
+  const field = (key) => { const f = FIELDS.find(x => x.key === key); return (
+    <F key={key} label={f.label} hint={f.hint}>
+      {f.text ? <Input value={app[key]} disabled={!can} onChange={set(key, f.label)} /> : <Select value={app[key]} options={f.options} warn={inc.includes(key)} disabled={!can} onChange={set(key, f.label)} />}
+    </F>); };
   return (
     <>
       {inc.length > 0 && can && <Banner tone="pending" title={`${plural(inc.length, "answer")} still to confirm`}>The highlighted answers came from the lists we collected and say “not confirmed” or “not stated”. Replace each with the real answer. “I don't know” is fine: ask your team lead or SecOps.</Banner>}
       {short && <Banner tone="info">This is a <b>{app.priority}</b> app. Only <b>Owner</b> and <b>Still in use?</b> are needed; the rest is optional.</Banner>}
-      {!can && <Banner tone="info">Only the owner, the backup, their team lead and SecOps can change these answers.</Banner>}
+      {!can && <Banner tone="info">Anyone at Sprout can correct the <b>app name</b>, <b>team</b>, <b>owner email</b> and <b>what it does</b>. The other details are for the owner, the backup, their team lead and SecOps.</Banner>}
       {can && ctx.isLead && !ctx.isMine(app) && <Banner tone="info">You're editing this as <b>team lead for {app.team}</b>. To hand the app to someone else, change <b>Owner</b> below.</Banner>}
       <Card>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px 24px" }}>
-          <div><Label>Owner</Label><Input value={app.owner} disabled={!can} onChange={set("owner", "Owner")} />
-            <Muted style={{ fontSize: 12 }}>Who owns the app now. Replace “Not stated” or a wrong name.</Muted></div>
-          <div><Label>Backup</Label><Input value={app.backup} disabled={!can} onChange={set("backup", "Backup")} placeholder="Who can run or switch it off if the owner is away" />
-            <Muted style={{ fontSize: 12 }}>Needed for Critical and High apps.</Muted></div>
-          {FIELDS.map(f => (
-            <div key={f.key}>
-              <Label>{f.label}</Label>
-              {f.text ? <Input value={app[f.key]} disabled={!can} onChange={set(f.key, f.label)} /> : <Select value={app[f.key]} options={f.options} warn={inc.includes(f.key)} disabled={!can} onChange={set(f.key, f.label)} />}
-              <Muted style={{ fontSize: 12 }}>{f.hint}</Muted>
-            </div>
-          ))}
-        </div>
-        <div style={{ marginTop: 18, paddingTop: 14, borderTop: `1px solid ${C.mushroom100}`, display: "flex", gap: 24, flexWrap: "wrap" }}>
-          <div><Label>ID</Label><AppId id={app.id} /></div>
+        <div style={{ display: "flex", gap: 28, flexWrap: "wrap", alignItems: "flex-end", paddingBottom: 14, marginBottom: 4, borderBottom: `1px solid ${C.mushroom100}` }}>
+          <div><Label>Grove ID</Label><AppId id={app.gid} /></div>
+          <div><Label>Team ID</Label><AppId id={app.id} />{app.formerIds?.length > 0 && <Muted style={{ fontSize: 12, marginLeft: 6 }}>was {app.formerIds.join(", ")}</Muted>}</div>
           <div><Label>Priority</Label><PriorityBadge p={app.priority} /></div>
           <div><Label>Link check</Label><Muted>{app.linkCheck}</Muted></div>
           <div><Label>Review status</Label><ReviewBadge s={app.review} /></div>
-          <Muted style={{ fontSize: 12, alignSelf: "flex-end", marginLeft: "auto" }}>These four are kept by Technology Operations. Changes save as you make them.</Muted>
+          <Muted style={{ fontSize: 12, marginLeft: "auto" }}>Kept by Technology Operations. The Grove ID never changes.</Muted>
         </div>
+        <Section title="About the app">
+          <F label="App name"><Input value={app.name} onChange={set("name", "App name")} /></F>
+          <F label="Team" hint={move ? null : "Moving the app to another team gives it a new team ID. The Grove ID stays."}><Select value={move || app.team} options={ctx.teams.map(t => t.code)} onChange={v => setMove(v === app.team ? null : v)} />
+            {move && <div style={{ marginTop: 8, background: C.mango100, border: `1px solid ${C.mango500}`, borderRadius: DS.radius.md, padding: "10px 12px", fontSize: 13, lineHeight: 1.5 }}>
+              Move to <b>{move}</b>? The team ID changes from <b>{app.id}</b> to <b>{nextAppId(ctx.apps, move)}</b>. The Grove ID <b>{app.gid}</b> stays, so its self-checks and findings stay with it. The {move} team lead takes over.
+              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <Btn small kind="primary" onClick={() => { const id = ctx.actions.changeTeam(app.id, move); if (id) ctx.go("app", { appId: id, tab: "answers" }); }}>Move and change the team ID</Btn>
+                <Btn small onClick={() => setMove(null)}>Cancel</Btn></div></div>}</F>
+          <F wide label="What it does"><Input value={app.purpose} onChange={set("purpose", "What it does")} placeholder="One line on what the app is for" /></F>
+        </Section>
+        <Section title="Owner and backup">
+          <F label="Owner" hint="Who owns the app now. Replace “Not stated” or a wrong name."><Input value={app.owner} disabled={!can} onChange={set("owner", "Owner")} /></F>
+          <F label="Owner email"><Input type="email" value={app.ownerEmail} onChange={set("ownerEmail", "Owner email")} placeholder="name@sprout.ph" /></F>
+          <F label="Backup" hint="Needed for Critical and High apps."><Input value={app.backup} disabled={!can} onChange={set("backup", "Backup")} placeholder="Who can run or switch it off if the owner is away" /></F>
+        </Section>
+        <Section title="Use and hosting">{["inUse", "usedBy", "runs", "link"].map(field)}</Section>
+        <Section title="Data and connections">{["backend", "data", "ai", "connects"].map(field)}</Section>
       </Card>
     </>
   );
@@ -133,13 +151,13 @@ const Step = ({ n, title, children, done }) => (
 export function CheckTab({ ctx, app, sc, setTab }) {
   const [msg, setMsg] = useState(null); const [over, setOver] = useState(false); const [copied, setCopied] = useState(false); const [pending, setPending] = useState(null);
   const canUpload = ctx.manages(app) || ctx.isSecops;
-  const sample = SAMPLES[app.id];
+  const sample = [app.id, ...(app.formerIds || [])].map(i => SAMPLES[i]).find(Boolean);
   const earlier = ctx.allSc(app.id).slice(0, -1);
-  const prompt = `Run the Sprout App Security Self-Check in the attached file on this app.\nApp ID: ${app.id}\nRegister row: App = ${app.name} · Priority = ${app.priority} · Team = ${app.team} · Owner = ${app.owner} · Still in use? = ${app.inUse} · Used by = ${app.usedBy} · Where it runs = ${app.runs} · Link = ${app.link || "none"} · Backend and sign-in = ${app.backend} · Data it touches = ${app.data} · Sends data to AI? = ${app.ai} · Connects to = ${app.connects || "none"}\nAgent notes: ${app.secopsNotes || "none"}`;
+  const prompt = `Run the Sprout App Security Self-Check in the attached file on this app.\nApp ID: ${app.gid}\nTeam ID: ${app.id}\nRegister row: App = ${app.name} · Priority = ${app.priority} · Team = ${app.team} · Owner = ${app.owner} · Still in use? = ${app.inUse} · Used by = ${app.usedBy} · Where it runs = ${app.runs} · Link = ${app.link || "none"} · Backend and sign-in = ${app.backend} · Data it touches = ${app.data} · Sends data to AI? = ${app.ai} · Connects to = ${app.connects || "none"}\nAgent notes: ${app.secopsNotes || "none"}`;
   const take = (fileName, text, report) => {
     const res = report ? { ok: true, report } : validateUpload(fileName, text, app, ctx.checkFile.version);
     if (!res.ok) { ctx.actions.logRejected(app, fileName, res.error.split(". ")[0]); return setMsg({ tone: "danger", title: "Not accepted", text: res.error, file: fileName }); }
-    setMsg(null); setPending({ fileName, report: res.report, warn: res.warn });
+    setMsg(null); setPending({ fileName, report: { ...res.report, app_id: app.id }, warn: res.warn });
   };
   const save = () => {
     if (ctx.actions.upload(app, pending.fileName, pending.report)) setMsg({ tone: "success", title: "Self-check saved", text: `${pending.fileName} is saved and the results are below. SecOps can see it now and will contact you about what to fix and by when.` });
@@ -155,7 +173,7 @@ export function CheckTab({ ctx, app, sc, setTab }) {
           <H2 right={<Muted style={{ fontSize: 12 }}>About 30–45 minutes · nothing in your app gets changed · “I don't know” is a fine answer</Muted>}>{sc ? "Run it again" : "Run the self-check"}</H2>
           <div style={{ display: "flex", gap: 12 }}>
             <Step n={1} title="Get the check" done={!!sc}>
-              Download the check file and copy the prompt. The prompt already has this app's ID and register answers.
+              Download the check file and copy the prompt. The prompt already has this app's ID and app details.
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                 <Btn small onClick={() => ctx.say(`In the real app this downloads ${ctx.checkFile.file} (version ${ctx.checkFile.version}).`)}>Download check v{ctx.checkFile.version}</Btn>
                 <Btn small onClick={() => { navigator.clipboard?.writeText(prompt); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? "Copied" : "Copy prompt"}</Btn>
@@ -169,7 +187,7 @@ export function CheckTab({ ctx, app, sc, setTab }) {
                 style={{ display: "block", textAlign: "center", padding: "14px 10px", border: `2px dashed ${over ? C.kangkong500 : C.mushroom300}`, background: over ? C.kangkong50 : C.white, borderRadius: DS.radius.md, cursor: "pointer" }}>
                 <input type="file" accept=".md" style={{ display: "none" }} onChange={e => { onFile(e.target.files[0]); e.target.value = ""; }} />
                 <b style={{ color: C.kangkong600 }}>Drag the report here</b> or click to choose. You'll see what it changes before anything is saved.<br />
-                <Mono style={{ fontSize: 11, color: C.mushroom500 }}>SECURITY-CHECK_{app.id}_…md</Mono>
+                <Mono style={{ fontSize: 11, color: C.mushroom500 }}>SECURITY-CHECK_{app.gid}_…md</Mono>
               </label>
             </Step>
           </div>
@@ -206,10 +224,10 @@ export function CheckTab({ ctx, app, sc, setTab }) {
               </Table>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {sc.mismatches.length > 0 && <Card><H2>Register answers vs what the app shows</H2>
+              {sc.mismatches.length > 0 && <Card><H2>App details vs what the app shows</H2>
                 {sc.mismatches.map((m, i) => <div key={i} style={{ padding: "8px 0", borderTop: i ? `1px solid ${C.mushroom100}` : "none", fontSize: 13, lineHeight: 1.5 }}>
                   <b>{m.field}</b><br /><Muted>Register says:</Muted> {m.owner_said}<br /><Muted>The check found:</Muted> {m.found}</div>)}
-                {ctx.canEdit(app) && <div style={{ marginTop: 8 }}><Btn small onClick={() => setTab("answers")}>Update the register answers</Btn></div>}</Card>}
+                {ctx.canEdit(app) && <div style={{ marginTop: 8 }}><Btn small onClick={() => setTab("answers")}>Update the app details</Btn></div>}</Card>}
               {sc.cantTell.length > 0 && <Card><H2>Couldn't be checked</H2>{sc.cantTell.map((c, i) => <div key={i} style={{ fontSize: 13, lineHeight: 1.5 }}><Mono>{c.check}</Mono> · Missing: {c.missing_fact}</div>)}</Card>}
               {sc.notesAnswers.length > 0 && <Card><H2>Answers to SecOps notes</H2>{sc.notesAnswers.map((n, i) => <div key={i} style={{ fontSize: 13, lineHeight: 1.5 }}><Muted>{n.note}</Muted><div style={{ marginTop: 4 }}>{n.answer}</div></div>)}</Card>}
               <Card><H2>Personal data map</H2><PdMap pd={sc.pd} /></Card>
