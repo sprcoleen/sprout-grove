@@ -83,39 +83,6 @@ export function MyApps({ ctx }) {
   );
 }
 
-// ── Register ──────────────────────────────────────────────────────────────────
-export function Register({ ctx }) {
-  const [q, setQ] = useState(""); const [prio, setPrio] = useState("All"); const [team, setTeam] = useState("All teams");
-  const teams = ["All teams", ...new Set(ctx.apps.map(a => a.team))];
-  const rows = ctx.apps.filter(a => (prio === "All" || a.priority === prio) && (team === "All teams" || a.team === team) &&
-    (!q || `${a.id} ${a.name} ${a.owner}`.toLowerCase().includes(q.toLowerCase())));
-  return (
-    <>
-      <H1 sub="Every team-built app at Sprout: one row per app. Anyone can look; owners keep their own rows current." right={<Btn kind="primary" onClick={() => ctx.go("newapp")}>+ Register an app</Btn>}>Register</H1>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
-        <Input value={q} onChange={setQ} placeholder="Search by ID, app or owner" style={{ width: 260 }} />
-        <Select value={team} onChange={setTeam} options={teams} style={{ width: 140 }} />
-        {["All", ...PRIORITIES].map(p => <Chip key={p} label={p} active={prio === p} onClick={() => setPrio(p)} />)}
-        <Muted style={{ marginLeft: "auto" }}>{plural(rows.length, "app")}</Muted>
-      </div>
-      <Table head={["ID", "App", "Team", "Owner", "Priority", "Still in use?", "Status", "Review status"]} empty={rows.length ? null : "No apps match."}>
-        {rows.map(a => (
-          <Row key={a.id} onClick={() => ctx.go("app", { appId: a.id })}>
-            <td style={td}><AppId id={a.id} /></td>
-            <td style={{ ...td, fontWeight: 600 }}>{a.name}</td>
-            <td style={td}>{a.team}</td>
-            <td style={{ ...td, color: isUnconfirmed(a.owner) ? C.mango700 : C.mushroom900 }}>{a.owner}</td>
-            <td style={td}><PriorityBadge p={a.priority} /></td>
-            <td style={{ ...td, color: isUnconfirmed(a.inUse) ? C.mango700 : C.mushroom900 }}>{a.inUse}</td>
-            <td style={td}><AppStatus s={ctx.statusOf(a)} reason={ctx.canDetail(a)} /></td>
-            <td style={td}><ReviewBadge s={a.review} /></td>
-          </Row>
-        ))}
-      </Table>
-    </>
-  );
-}
-
 // ── App page ──────────────────────────────────────────────────────────────────
 export function AppPage({ ctx, nav }) {
   const app = ctx.appById(nav.appId);
@@ -426,7 +393,7 @@ function UploadPreview({ ctx, app, pending, onSave, onCancel }) {
   );
 }
 
-export function FindingCard({ ctx, f, showApp }) {
+export function FindingCard({ ctx, f, showApp, page }) {
   const [note, setNote] = useState("");
   const app = ctx.appById(f.appId);
   const can = ctx.canEdit(app);
@@ -434,21 +401,21 @@ export function FindingCard({ ctx, f, showApp }) {
   const closed = !isOpen(f);
   return (
     <Card style={{ opacity: closed && f.result !== "note" ? 0.8 : 1, borderLeft: `4px solid ${{ blocker: C.tomato500, fix_by: C.mango500, cant_tell: C.ubas400, note: C.mushroom300 }[f.result]}` }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start" }}>
+      {!page && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start" }}>
         <div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
             {showApp && <span onClick={() => ctx.go("app", { appId: app.id, tab: "findings" })} style={{ cursor: "pointer" }}><AppId id={app.id} /></span>}
-            <Mono>{fnum(f)}</Mono><ResultBadge r={f.result} />{f.dpo && <Badge label="DPO" tone="info" />}<Mono style={{ color: C.mushroom500 }}>{f.check} · {CHECK_NAMES[f.check]}</Mono>
+            <span onClick={() => ctx.go("finding", { findingId: f.id })} title="Open this finding" style={{ cursor: "pointer", textDecoration: "underline" }}><Mono>{fnum(f)}</Mono></span><ResultBadge r={f.result} />{f.dpo && <Badge label="DPO" tone="info" />}<Mono style={{ color: C.mushroom500 }}>{f.check} · {CHECK_NAMES[f.check]}</Mono>
           </div>
           <div style={{ fontSize: 15, fontWeight: 600 }}>{f.title}</div>
         </div>
         <div style={{ textAlign: "right", flexShrink: 0 }}>
           {f.result !== "note" && <><Label>Fix by</Label><Deadline f={f} /></>}
         </div>
-      </div>
-      <div style={{ margin: "12px 0" }}>
-        <DL items={[f.result !== "note" && ["Impact", <span><ImpactText f={f} /> <Muted style={{ fontSize: 12 }}>· fix within: {SLA_LABEL[f.impact]}</Muted></span>],
-          ["Evidence", <span style={{ fontFamily: MONO, fontSize: 12 }}>{f.evidence}</span>], ["Fix", f.fix], ["Sprout rule", f.rule]]} />
+      </div>}
+      <div style={{ margin: page ? "0 0 12px" : "12px 0" }}>
+        <DL items={[!page && f.result !== "note" && ["Impact", <span><ImpactText f={f} /> <Muted style={{ fontSize: 12 }}>· fix within: {SLA_LABEL[f.impact]}</Muted></span>],
+          ["Evidence", <span style={{ fontFamily: MONO, fontSize: 12 }}>{f.evidence}</span>], [page ? "Suggested fix" : "Fix", f.fix], ["Sprout rule", f.rule]]} />
       </div>
       {f.check === "C2" && f.result === "blocker" && <Banner tone="pending">Order matters: <b>1)</b> create a new key and revoke the old one, <b>2)</b> then remove it from the code. Deleting it from the code alone isn't enough.</Banner>}
       {f.result !== "note" && (

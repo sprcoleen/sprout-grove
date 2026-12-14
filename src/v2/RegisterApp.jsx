@@ -59,7 +59,7 @@ export function RegisterApp({ ctx }) {
   const pills = (key) => <Q label={q(key).label} hint={q(key).multi ? "Pick all that apply." : null}><Pills options={q(key).options} value={f[key]} onChange={set(key)} multi={q(key).multi} /></Q>;
   return (
     <div style={{ maxWidth: 640 }}>
-      <span onClick={() => ctx.go("register")} style={{ fontFamily: FF, fontSize: 13, fontWeight: 600, color: C.mushroom600, cursor: "pointer" }}>← Register</span>
+      <span onClick={() => ctx.go("register")} style={{ fontFamily: FF, fontSize: 13, fontWeight: 600, color: C.mushroom600, cursor: "pointer" }}>← Apps</span>
       <H1 sub="Every app or tool your team built that touches Sprout or client data needs to be on the register. It takes about 3 minutes. The ID and priority are set for you.">Register an app</H1>
       <Card>
         <Q label="App name"><Input value={f.name} onChange={set("name")} /></Q>

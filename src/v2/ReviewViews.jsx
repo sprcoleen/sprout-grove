@@ -65,36 +65,6 @@ export function ReviewQueue({ ctx }) {
 }
 
 // ── All findings ──────────────────────────────────────────────────────────────
-export function FindingsView({ ctx }) {
-  const [filter, setFilter] = useState(ctx.isDpo ? "For the DPO" : "Open");
-  const tests = { "Open": isOpen, "Overdue": isOverdue, "Blockers": f => f.result === "blocker", "Can't tell": f => f.result === "cant_tell", "For the DPO": f => f.dpo, "Closed": f => !isOpen(f) && f.result !== "note", "Notes": f => f.result === "note", "All": () => true };
-  const all = ctx.findings.filter(f => ctx.canDetail(ctx.appById(f.appId)));
-  const rows = all.filter(tests[filter]).sort((a, b) => (a.deadline || "9999").localeCompare(b.deadline || "9999"));
-  return (
-    <>
-      <H1 sub={ctx.isLead ? `Findings on ${ctx.me.team} apps. Click one to open it on its app.` : "Every finding from every self-check. Click one to open it on its app."}>Findings</H1>
-      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-        {Object.keys(tests).map(k => <Chip key={k} label={`${k} · ${all.filter(tests[k]).length}`} active={filter === k} onClick={() => setFilter(k)} />)}
-      </div>
-      <Table head={["ID", "App", "Finding", "Check", "Result", "Impact", "Fix by", "Status", "Sprout rule"]} empty={rows.length ? null : "No findings match."}>
-        {rows.map(f => (
-          <Row key={f.id} onClick={() => ctx.go("app", { appId: f.appId, tab: "findings" })}>
-            <td style={{ ...td, whiteSpace: "nowrap" }}><Mono>{fnum(f)}</Mono></td>
-            <td style={td}><AppId id={f.appId} /></td>
-            <td style={{ ...td, fontWeight: 600, maxWidth: 320 }}>{f.title}</td>
-            <td style={td} title={CHECK_NAMES[f.check]}><Mono>{f.check}</Mono></td>
-            <td style={td}><ResultBadge r={f.result} /></td>
-            <td style={td}>{f.result === "note" ? <Muted style={{ fontSize: 12 }}>—</Muted> : <ImpactText f={f} />}</td>
-            <td style={td}><Deadline f={f} /></td>
-            <td style={td}>{f.result === "note" ? <Muted style={{ fontSize: 12 }}>—</Muted> : <StatusBadge s={f.status} />}</td>
-            <td style={{ ...td, fontSize: 12, color: C.mushroom700, maxWidth: 260 }}>{f.rule}</td>
-          </Row>
-        ))}
-      </Table>
-    </>
-  );
-}
-
 // ── DPO view (PRD §4.6) ───────────────────────────────────────────────────────
 export function DpoView({ ctx }) {
   const dpoF = ctx.findings.filter(f => f.dpo);

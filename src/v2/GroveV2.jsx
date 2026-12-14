@@ -5,15 +5,16 @@ import { RegisterApp } from "./RegisterApp.jsx";
 import { Dashboard } from "./Dashboard.jsx";
 import { AdminView } from "./AdminViews.jsx";
 import { Badge } from "./ui.jsx";
-import { MyApps, Register, AppPage, ApprovedList, Guide } from "./OwnerViews.jsx";
-import { ReviewQueue, FindingsView, DpoView } from "./ReviewViews.jsx";
+import { MyApps, AppPage, ApprovedList, Guide } from "./OwnerViews.jsx";
+import { Register, FindingsView, FindingPage } from "./Lists.jsx";
+import { ReviewQueue, DpoView } from "./ReviewViews.jsx";
 
 const NAV = {
-  owner:  [["myapps", "My apps"], ["dashboard", "Dashboard"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
-  lead:   [["myapps", "My team's apps"], ["findings", "Findings"], ["dashboard", "Dashboard"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
-  secops: [["queue", "Review queue"], ["register", "Register"], ["findings", "Findings"], ["dpo", "DPO"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["admin", "Admin"], ["guide", "Guide"]],
-  dpo:    [["dpo", "DPO"], ["dashboard", "Dashboard"], ["findings", "Findings"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
-  admin:  [["admin", "Admin"], ["register", "Register"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["guide", "Guide"]],
+  owner:  [["myapps", "My apps"], ["dashboard", "Dashboard"], ["register", "Apps"], ["findings", "Findings"], ["approved", "Approved list"], ["guide", "Guide"]],
+  lead:   [["myapps", "My team's apps"], ["findings", "Findings"], ["dashboard", "Dashboard"], ["register", "Apps"], ["approved", "Approved list"], ["guide", "Guide"]],
+  secops: [["queue", "Review queue"], ["register", "Apps"], ["findings", "Findings"], ["dpo", "DPO"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["admin", "Admin"], ["guide", "Guide"]],
+  dpo:    [["dpo", "DPO"], ["dashboard", "Dashboard"], ["findings", "Findings"], ["register", "Apps"], ["approved", "Approved list"], ["guide", "Guide"]],
+  admin:  [["admin", "Admin"], ["register", "Apps"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["guide", "Guide"]],
 };
 const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", dpo: "DPO", admin: "Admin" };
 
@@ -113,7 +114,7 @@ export default function GroveV2() {
   const myOpen = state.findings.filter(f => isOpen(f) && ctx.manages(ctx.appById(f.appId))).length;
   const counts = { queue: queueCount, myapps: myOpen || null, dpo: state.findings.filter(f => f.dpo && f.dpoDecision === "Pending").length };
 
-  const View = { myapps: MyApps, register: Register, app: AppPage, approved: ApprovedList, guide: Guide, admin: AdminView, queue: ReviewQueue, findings: FindingsView, dpo: DpoView, dashboard: Dashboard, newapp: RegisterApp }[nav.view] || MyApps;
+  const View = { myapps: MyApps, register: Register, app: AppPage, approved: ApprovedList, guide: Guide, admin: AdminView, queue: ReviewQueue, findings: FindingsView, dpo: DpoView, dashboard: Dashboard, newapp: RegisterApp, finding: FindingPage }[nav.view] || MyApps;
 
   return (
     <div style={{ fontFamily: FF, display: "flex", minHeight: "100vh", background: C.mushroom50, color: C.mushroom900 }}>
@@ -159,7 +160,7 @@ export default function GroveV2() {
             <Badge label="Prototype · made-up data · nothing is saved" tone="neutral" />
             <Badge label={`${CYCLE.name}: review ${fmtDate(CYCLE.reviewFrom)} – ${fmtDate(CYCLE.reviewTo)}`} tone="info" />
           </div>
-          <View key={`${role}:${nav.view}:${nav.appId || ""}:${nav.tab || ""}`} ctx={ctx} nav={nav} />
+          <View key={`${role}:${nav.view}:${nav.appId || ""}:${nav.tab || ""}:${nav.findingId || ""}`} ctx={ctx} nav={nav} />
         </div>
       </main>
 
