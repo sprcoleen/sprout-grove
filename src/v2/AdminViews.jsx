@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { C, DS, FF } from "./tokens.js";
-import { TODAY, IMPORT_ROWS, fmtDate, isUnconfirmed, emailOf } from "./mock.js";
+import { TODAY, IMPORT_ROWS, fmtDate, isUnconfirmed, emailOf, REPORT_ID_MODES } from "./mock.js";
 import { Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Tabs, Banner, Table, Row, td, AppId, PriorityBadge, useUnsaved } from "./ui.jsx";
 import { ChangeLog } from "./OwnerViews.jsx";
 
@@ -8,7 +8,7 @@ const ROLE_TONE = { SecOps: "info", "Team lead": "success", Admin: "neutral" };
 const ROLE_CAN = {
   SecOps: "Sets priority, reviews reports, records decisions, verifies fixes, decides the DPO (privacy) findings, manages cycles and the check file.",
   "Team lead": "Sees and edits every app in their team, including findings; can change who owns an app.",
-  Admin: "Manages roles, teams, cycles, the check file and imports. Cannot see reports or finding detail.",
+  Admin: "Manages users, teams, cycles, the check file and imports. Can read reports and findings, but not change them.",
 };
 
 // Admin screen (PRD §5). Admin manages everything here; SecOps can manage cycles and the check file and read the rest.
@@ -224,6 +224,41 @@ function CyclesTab({ ctx }) {
   );
 }
 
+// Which ID a report may use in its file name and inside the report. Admin sets it; SecOps can read it.
+function ReportIds({ ctx }) {
+  const cur = ctx.settings.reportIds;
+  const [v, setV] = useState(cur);
+  useUnsaved(ctx, v !== cur);
+  const moved = ctx.apps.filter(a => (a.formerIds || []).length);
+  const HELP = {
+    grove: "The file name and the report must use the Grove ID, for example GRV-0001. It never changes. A team ID is still accepted on a report that was run before the app moved over from Grove Lite.",
+    team: "The file name and the report must use the team ID, for example CSM-03. A report that uses the Grove ID is rejected.",
+    both: "Either ID is accepted. Use this while owners are switching from the team ID to the Grove ID.",
+  };
+  return (
+    <Card style={{ gridColumn: "1 / -1" }}>
+      <H2 right={<Badge label={REPORT_ID_MODES[cur]} tone="info" size="md" />}>ID accepted on self-check reports</H2>
+      <div role="radiogroup" aria-label="ID accepted on self-check reports" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+        {Object.entries(REPORT_ID_MODES).map(([k, label]) => (
+          <div key={k} role="radio" aria-checked={v === k} tabIndex={ctx.isAdmin ? 0 : -1} onClick={() => ctx.isAdmin && setV(k)} onKeyDown={e => (e.key === "Enter" || e.key === " ") && ctx.isAdmin && setV(k)}
+            style={{ border: `1px solid ${v === k ? C.kangkong500 : C.mushroom300}`, background: v === k ? C.kangkong50 : C.white, borderRadius: DS.radius.md, padding: "10px 12px", cursor: ctx.isAdmin ? "pointer" : "default", transition: "all 0.15s" }}>
+            <div style={{ fontFamily: FF, fontSize: 14, fontWeight: 600, color: v === k ? C.kangkong700 : C.mushroom900 }}>{v === k ? "● " : "○ "}{label}</div>
+            <div style={{ fontFamily: FF, fontSize: 12, lineHeight: 1.45, color: C.mushroom700, marginTop: 4 }}>{HELP[k]}</div>
+          </div>
+        ))}
+      </div>
+      {v !== "grove" && <div style={{ marginTop: 12 }}><Banner tone="pending" title="A team ID changes when an app moves to another team">
+        {moved.length > 0 ? <>{moved.length} app{moved.length === 1 ? " has" : "s have"} already moved: {moved.map(a => `${a.formerIds.join(", ")} is now ${a.id}`).join("; ")}. </> : "No app has moved teams yet. "}
+        A report made with an app's old team ID is still matched to it, and the owner is warned. {v === "team" ? "With team IDs only, every owner has to switch to the new team ID after a move, and a report that uses the Grove ID is rejected." : "Ask owners to use the Grove ID, which never changes."}</Banner></div>}
+      {ctx.isAdmin ? <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 14 }}>
+        <Btn kind="primary" disabled={v === cur} onClick={() => ctx.actions.setReportIds(v)}>Save</Btn>
+        <Btn disabled={v === cur} onClick={() => setV(cur)}>Cancel</Btn>
+        <Muted style={{ fontSize: 12 }}>{v === cur ? "No changes yet." : "Not saved yet."}</Muted>
+      </div> : <Muted style={{ fontSize: 12, display: "block", marginTop: 10 }}>Only an Admin can change this.</Muted>}
+    </Card>
+  );
+}
+
 function CheckFileTab({ ctx }) {
   const cf = ctx.checkFile;
   const next = `${cf.version.split(".")[0]}.${+cf.version.split(".")[1] + 1}`;
@@ -251,6 +286,7 @@ function CheckFileTab({ ctx }) {
         </ul>
         {old > 0 && <div style={{ marginTop: 12 }}><Banner tone="pending">{old} uploaded report{old === 1 ? " was" : "s were"} run on an older version. SecOps may ask those owners to run the check again.</Banner></div>}
       </Card>
+      <ReportIds ctx={ctx} />
     </div>
   );
 }

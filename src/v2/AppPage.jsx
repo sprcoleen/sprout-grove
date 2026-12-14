@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { DS, C, FF } from "./tokens.js";
-import { PRIORITIES, REVIEW_STATUSES, LINK_CHECKS, CHECK_NAMES, STATUS, TODAY, fmtDate, addDays, isUnconfirmed, needsSelfCheck, incompleteFields, isOpen, fnum } from "./mock.js";
+import { PRIORITIES, REVIEW_STATUSES, LINK_CHECKS, CHECK_NAMES, STATUS, TODAY, fmtDate, addDays, isUnconfirmed, needsSelfCheck, canSelfCheck, incompleteFields, isOpen, fnum } from "./mock.js";
 import { Btn, Card, H2, Label, Muted, Mono, Select, Input, Tabs, Banner, Table, Row, td, ReviewBadge, StatusBadge, Deadline, useUnsaved } from "./ui.jsx";
-import { todos, AnswersTab, CheckTab, HistoryTab } from "./OwnerViews.jsx";
+import { todos, AnswersTab, CheckTab, HistoryTab, HolidayNote } from "./OwnerViews.jsx";
 import { SeverityCell, Tag } from "./Lists.jsx";
 import { SLA, addWorkingDays } from "./mock.js";
 
@@ -29,7 +29,8 @@ export function AppPage({ ctx, nav }) {
   if (!app) return <Muted>App not found.</Muted>;
   const setTab = (t) => ctx.guard(() => { setTabRaw(norm(t)); setEditing(t === "answers"); window.scrollTo(0, 0); });
   const detail = ctx.canDetail(app), s = ctx.statusOf(app);
-  const canUpload = (ctx.manages(app) || ctx.isSecops) && needsSelfCheck(app);
+  const frozen = ctx.frozen(app);
+  const canUpload = !frozen && (ctx.manages(app) || ctx.isSecops) && canSelfCheck(app);
   const tabs = [{ id: "overview", label: "App details", count: (ctx.canEdit(app) && incompleteFields(app).length) || null },
     ...(detail ? [{ id: "check", label: "Self-check and upload" }, { id: "history", label: "Activity" }] : [])];
   return (
@@ -43,6 +44,7 @@ export function AppPage({ ctx, nav }) {
         {detail && s.reason && <span>· {s.reason}</span>}
       </div>
       {canUpload && tab !== "check" && <div style={{ marginBottom: 14 }}><Btn kind="primary" onClick={() => setTab("check")}>Upload a self-check for this app</Btn></div>}
+      {frozen && <Banner tone="pending" title={`Frozen: team ${app.team} is disabled`}>This app is read-only. Nobody can edit its details, upload a self-check, change its findings or record a review until an Admin enables team {app.team} again. Nothing was deleted.</Banner>}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === "overview" && <Overview ctx={ctx} app={app} setTab={setTab} editing={editing} setEditing={setEditing} />}
       {tab === "check" && detail && <CheckTab ctx={ctx} app={app} sc={ctx.scFor(app.id)} setTab={setTab} />}
@@ -68,7 +70,7 @@ function Overview({ ctx, app, setTab, editing, setEditing }) {
           {sc.pd?.exposure && <> The exposed data is personal data, so the Legal &amp; Data Protection Office was notified too.</>}
         </Banner>
       )}
-      {ctx.isSecops && <Decision ctx={ctx} app={app} last={lastDecision} />}
+      {ctx.isSecops && !ctx.frozen(app) && <Decision ctx={ctx} app={app} last={lastDecision} />}
       {list.length > 0 && (
         <Card>
           <H2>{ctx.isMine(app) ? "Needed from you" : "Needed from the owner"}</H2>
@@ -85,7 +87,7 @@ function Overview({ ctx, app, setTab, editing, setEditing }) {
       {(
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: -4 }}>
           <Muted style={{ fontSize: 12 }}>{editing ? "Editing. Nothing is saved until you click Save." : ctx.canEdit(app) && incompleteFields(app).length ? `${incompleteFields(app).length} detail${incompleteFields(app).length === 1 ? "" : "s"} still to confirm.` : ""}</Muted>
-          {!editing && <Btn small onClick={() => setEditing(true)}>Edit details</Btn>}
+          {!editing && !ctx.frozen(app) && <Btn small onClick={() => setEditing(true)}>Edit details</Btn>}
         </div>
       )}
       {editing ? <div><AnswersTab ctx={ctx} app={app} onDone={() => setEditing(false)} /></div> : <>
@@ -112,10 +114,10 @@ function Overview({ ctx, app, setTab, editing, setEditing }) {
 
       {!detail ? (
         <Card><H2>{sc ? `Self-check received, ${shortDate(sc.runDate)}` : "No self-check yet"}</H2>
-          <Muted>The self-check report and findings for this app are shown only to its owner and backup, their team lead and SecOps{ctx.isAdmin ? ", not to Admins" : ""}.</Muted></Card>
+          <Muted>The self-check report and findings for this app are shown only to its owner and backup, their team lead, SecOps and Admins.</Muted></Card>
       ) : !sc ? (
         <Card><H2>No self-check yet</H2>
-          <Muted>{needsSelfCheck(app) ? `${app.priority} apps need a security and privacy self-check. It takes about 45 minutes and changes nothing in the app.` : "This app doesn't need a self-check."}</Muted></Card>
+          <Muted>{needsSelfCheck(app) ? `${app.priority} apps need a security and privacy self-check. It takes about 45 minutes and changes nothing in the app.` : canSelfCheck(app) ? `A self-check is optional for ${app.priority} apps. The owner can run one any time.` : "This app doesn't need a self-check."}</Muted></Card>
       ) : (
         <Card>
           <H2>Latest self-check, {shortDate(sc.runDate)} <Muted style={{ fontSize: 12, fontWeight: 400 }}>({checks.length > 1 ? "re-check" : "initial"})</Muted></H2>
@@ -136,7 +138,7 @@ function Overview({ ctx, app, setTab, editing, setEditing }) {
 
       {detail && (sc || fs.length > 0 || ctx.isSecops) && (
         <div>
-          <H2 right={ctx.isSecops && !adding && <Btn small onClick={() => setAdding(true)}>+ Add a finding</Btn>}>Findings <Muted style={{ fontSize: 12, fontWeight: 400 }}>{fs.length} finding{fs.length === 1 ? "" : "s"}</Muted></H2>
+          <H2 right={ctx.isSecops && !ctx.frozen(app) && !adding && <Btn small onClick={() => setAdding(true)}>+ Add a finding</Btn>}>Findings <Muted style={{ fontSize: 12, fontWeight: 400 }}>{fs.length} finding{fs.length === 1 ? "" : "s"}</Muted></H2>
           {adding && <AddFinding ctx={ctx} app={app} onClose={() => setAdding(false)} />}
           <Table head={["ID", "Check", "Severity", "Result", "Finding", "Status", "Fix by"]} empty={fs.length ? null : sc ? "The latest self-check reported no findings." : "No findings."}>
             {fs.map(f => (
@@ -166,29 +168,33 @@ function Overview({ ctx, app, setTab, editing, setEditing }) {
         </div>
       )}
 
-      {lastDecision && !ctx.isSecops && (
+      {lastDecision && (!ctx.isSecops || ctx.frozen(app)) && (
         <Card><H2>Latest SecOps decision</H2><ReviewBadge s={lastDecision.status} />
-          <p style={{ fontSize: 13, margin: "8px 0 4px", lineHeight: 1.5 }}>{lastDecision.reason}</p><Muted style={{ fontSize: 12 }}>{lastDecision.by} · {fmtDate(lastDecision.date)}</Muted></Card>
+          <p style={{ fontSize: 13, margin: "8px 0 4px", lineHeight: 1.5 }}>{lastDecision.reason}</p><Muted style={{ fontSize: 12 }}>{lastDecision.by} · {fmtDate(lastDecision.date)} · {lastDecision.scRun ? `based on the self-check run ${fmtDate(lastDecision.scRun)}` : "no self-check on file at the time"}</Muted></Card>
       )}
     </div>
   );
 }
 
 // SecOps adds a finding by hand: something they found themselves, outside a self-check.
-function AddFinding({ ctx, app, onClose }) {
-  const [v, setV] = useState({ title: "", check: "C1", category: "Security", result: "fix_by", impact: "medium", rule: "", evidence: "", fix: "", deadline: "" });
+// Add a finding by hand, or (with `finding`) correct one you added.
+export function AddFinding({ ctx, app, onClose, finding }) {
+  const e = finding;
+  const [v, setV] = useState(e ? { title: e.title, check: e.check, category: e.dpo ? "DPO" : "Security", result: e.result, impact: ["critical", "high", "medium", "low"].includes(e.reportImpact) && !e.dpo ? e.reportImpact : "medium",
+    rule: e.rule === "none" ? "" : e.rule, evidence: e.evidence, fix: e.fix, deadline: e.deadline || "" }
+    : { title: "", check: "C1", category: "Security", result: "fix_by", impact: "medium", rule: "", evidence: "", fix: "", deadline: "" });
   const set = (k) => (x) => setV(s => ({ ...s, [k]: x }));
-  useUnsaved(ctx, !!(v.title.trim() || v.evidence.trim() || v.fix.trim() || v.rule.trim()));
+  useUnsaved(ctx, !!e || !!(v.title.trim() || v.evidence.trim() || v.fix.trim() || v.rule.trim()));
   const dpo = v.category === "DPO", note = v.result === "note";
   const impact = dpo ? "critical" : note ? "none" : v.impact;
   const ref = impact in SLA ? addWorkingDays(TODAY, SLA[impact]) : "";
   const checks = Object.entries(CHECK_NAMES).map(([k, n]) => `${k} · ${n}`);
   const results = Object.values(RESULT), sevs = ["Critical", "High", "Medium", "Low"];
-  const save = () => { const id = ctx.actions.addFinding(app, { ...v, impact, deadline: note ? "" : v.deadline || ref }); if (id) onClose(); };
+  const save = () => { const ok = e ? ctx.actions.updateFinding(e, { ...v, impact }) : ctx.actions.addFinding(app, { ...v, impact, deadline: note ? "" : v.deadline || ref }); if (ok) onClose(); };
   return (
     <Card style={{ borderColor: C.blueberry400, marginBottom: 12 }}>
-      <div style={{ fontFamily: FF, fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Add a finding</div>
-      <Muted style={{ fontSize: 12, display: "block", marginBottom: 12 }}>For something SecOps found outside a self-check. It gets the next finding number, the owner sees it like any other finding, and later self-checks won't close or change it.</Muted>
+      <div style={{ fontFamily: FF, fontSize: 14, fontWeight: 700, marginBottom: 4 }}>{e ? "Edit this finding" : "Add a finding"}</div>
+      <Muted style={{ fontSize: 12, display: "block", marginBottom: 12 }}>{e ? "SecOps added this finding by hand, so any SecOps person can correct it. The change is recorded. " : ""}For something SecOps found outside a self-check. It gets the next finding number, the owner sees it like any other finding, and later self-checks won't close or change it.</Muted>
       <Label>Finding</Label><Input value={v.title} onChange={set("title")} placeholder="What is wrong, in one line" />
       <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1fr", gap: 10, marginTop: 10 }}>
         <div><Label>Check</Label><Select value={checks.find(c => c.startsWith(v.check + " "))} options={checks} onChange={x => set("check")(x.split(" ")[0])} /></div>
@@ -203,7 +209,8 @@ function AddFinding({ ctx, app, onClose }) {
         <div><Label>Sprout rule (optional)</Label><Input value={v.rule} onChange={set("rule")} placeholder="The rule it breaks" /></div>
         {!note && <div><Label>Fix by</Label><Input type="date" value={v.deadline || ref} onChange={set("deadline")} /></div>}
       </div>
-      <div style={{ display: "flex", gap: 8, marginTop: 14 }}><Btn kind="primary" disabled={!v.title.trim()} onClick={save}>Add finding</Btn><Btn onClick={onClose}>Cancel</Btn></div>
+      {!note && <HolidayNote to={v.deadline || ref} />}
+      <div style={{ display: "flex", gap: 8, marginTop: 14 }}><Btn kind="primary" disabled={!v.title.trim()} onClick={save}>{e ? "Save" : "Add finding"}</Btn><Btn onClick={onClose}>Cancel</Btn></div>
     </Card>
   );
 }
@@ -226,7 +233,7 @@ function Decision({ ctx, app, last }) {
   return (
     <Card style={{ borderColor: C.blueberry400 }}>
       <H2>SecOps review</H2>
-      <Muted style={{ fontSize: 12, display: "block", margin: "-4px 0 12px" }}>Set these here, then review the app details, self-check and findings below.{last && <> Last decision: <b>{last.status}</b>, {last.reason} ({last.by}, {fmtDate(last.date)}).</>}</Muted>
+      <Muted style={{ fontSize: 12, display: "block", margin: "-4px 0 12px" }}>Set these here, then review the app details, self-check and findings below.{last && <> Last decision: <b>{last.status}</b>, {last.reason} ({last.by}, {fmtDate(last.date)}{last.scRun ? `, based on the self-check run ${fmtDate(last.scRun)}` : ""}).</>}</Muted>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 10 }}>
         <div><Label>Priority</Label><Select value={d.priority} options={PRIORITIES} onChange={set("priority")} /></div>
         <div><Label>Link check</Label><Select value={d.linkCheck} options={LINK_CHECKS} onChange={set("linkCheck")} /></div>

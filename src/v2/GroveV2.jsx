@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { DS, C, FF } from "./tokens.js";
-import { PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate, IMPORT_ROWS, appStatus, fnum, emailOf, nextAppId, nextGid, SLA, addWorkingDays } from "./mock.js";
+import { REPORT_ID_MODES, PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate, IMPORT_ROWS, appStatus, fnum, emailOf, nextAppId, nextGid, SLA, addWorkingDays } from "./mock.js";
 import { RegisterApp } from "./RegisterApp.jsx";
 import { Dashboard } from "./Dashboard.jsx";
 import { AdminView } from "./AdminViews.jsx";
@@ -14,7 +14,7 @@ const NAV = {
   owner:  [["myapps", "My apps"], ["dashboard", "Dashboard"], ["register", "Apps"], ["findings", "Findings"], ["approved", "Approved list"], ["guide", "Guide"]],
   lead:   [["myapps", "My team's apps"], ["findings", "Findings"], ["dashboard", "Dashboard"], ["register", "Apps"], ["approved", "Approved list"], ["guide", "Guide"]],
   secops: [["queue", "Review queue"], ["register", "Apps"], ["findings", "Findings"], ["dpo", "DPO"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["admin", "Admin"], ["guide", "Guide"]],
-  admin:  [["admin", "Admin"], ["register", "Apps"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["guide", "Guide"]],
+  admin:  [["admin", "Admin"], ["register", "Apps"], ["findings", "Findings"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["guide", "Guide"]],
 };
 const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", admin: "Admin" };
 const ROLE_KEY = { SecOps: "secops", "Team lead": "lead", Admin: "admin" };
@@ -58,15 +58,18 @@ export default function GroveV2() {
     const manages = (a) => isMine(a) || (isLead && me.teams.includes(a.team));
     // Everyone who leads the same team as me, me included. A team can have several leads, all with the same access.
     const coLeads = me.teams.map(t => ({ team: t, names: state.roles.filter(r => r.roles.includes("Team lead") && r.teams.includes(t) && !r.disabled).map(r => r.name) })).filter(x => x.names.length > 1);
-    const canDetail = (a) => isSecops || manages(a);   // Admin is deliberately left out
-    const canEdit = (a) => isSecops || isAdmin || manages(a);
+    const canDetail = (a) => isSecops || isAdmin || manages(a);   // Admin can read findings, but not change them
+    // An app in a disabled team is frozen: everyone can read it, nobody can change it, its findings or its review.
+    const frozen = (a) => !!a && state.teams.some(t => t.code === a.team && t.disabled);
+    const canEdit = (a) => !frozen(a) && (isSecops || isAdmin || manages(a));
     // Oldest first by the date the check was run, so "latest" is the newest run, not the newest upload.
     const allSc = (id) => selfChecks.filter(s => s.appId === id).sort((a, b) => a.runDate < b.runDate ? -1 : a.runDate > b.runDate ? 1 : 0);
     const scFor = (id) => allSc(id).slice(-1)[0] || null;
     const fFor = (id) => findings.filter(f => f.appId === id);
     const statusOf = (a) => appStatus(a, scFor(a.id), fFor(a.id));
-    const selfCheckStatus = (a) => !needsSelfCheck(a) ? "Not required" : scFor(a.id) ? "Received" : TODAY > CYCLE.updateBy ? "Missing" : "Not received";
+    const selfCheckStatus = (a) => !needsSelfCheck(a) ? (scFor(a.id) ? "Received" : "Not required") : scFor(a.id) ? "Received" : TODAY > CYCLE.updateBy ? "Missing" : "Not received";
     const say = (text, tone = "success") => { setToast({ text, tone }); setTimeout(() => setToast(null), 3500); };
+    const denyFrozen = (a) => { say(`${a.id} is frozen because team ${a.team} is disabled. An Admin has to enable the team first.`, "danger"); return false; };
     const deny = (what) => { say(`You don't have permission to ${what}.`, "danger"); console.warn("[grove-v2] blocked:", what, "as", role); return false; };
     // The change record. Who and when are never typed in: they come from the signed-in person and the clock.
     // Nothing in the app can edit or remove an entry.
@@ -94,6 +97,7 @@ export default function GroveV2() {
     const actions = {
       updateApp(id, patch, text) {
         const a = appById(id);
+        if (frozen(a)) return denyFrozen(a);
         const secopsOnly = ["priority", "review", "linkCheck", "secopsNotes"].some(k => k in patch);
         // App name, team, owner email and "what it does" are open to every signed-in person (product owner's decision).
         const open = Object.keys(patch).every(k => ["name", "ownerEmail", "purpose"].includes(k));
@@ -108,6 +112,7 @@ export default function GroveV2() {
       // Moving an app to another team gives it that team's next ID. Open to every signed-in person (product owner's decision).
       changeTeam(oldId, team) {
         const a = appById(oldId);
+        if (frozen(a)) return denyFrozen(a);
         if (!a || !state.teams.some(t => t.code === team && !t.disabled) || team === a.team) return deny("move this app to that team");
         const id = nextAppId(apps, team);
         const re = (x) => x.appId === oldId ? { ...x, appId: id } : x;
@@ -125,6 +130,7 @@ export default function GroveV2() {
         return id;
       },
       upload(a, fileName, report) {
+if (frozen(a)) return denyFrozen(a);
         if (!(manages(a) || isSecops)) return deny("upload a report for this app");
         setState(s => {
           const out = ingest({ ...report, app_id: a.id }, fileName, s.findings, me.name, TODAY, s.selfChecks);
@@ -189,14 +195,22 @@ export default function GroveV2() {
       setTeamActive(code, active) {
         if (!isAdmin) return deny("manage teams");
         setState(s => log({ ...s, teams: s.teams.map(x => x.code === code ? { ...x, disabled: !active } : x) }, null, `Team ${code} ${active ? "enabled" : "disabled"}`));
-        say(active ? `Team ${code} is active again.` : `Team ${code} is disabled. Its apps and IDs are kept; no new apps can join it.`); return true;
+        say(active ? `Team ${code} is active again. Its apps can be changed again.` : `Team ${code} is disabled. Its apps are kept but frozen, and no new apps can join it.`); return true;
       },
       addTeam(t) { if (!isAdmin) return deny("manage teams"); if (state.teams.some(x => x.code === t.code)) { say(`${t.code} is already a team.`, "danger"); return false; } setState(s => log({ ...s, teams: [...s.teams, t] }, null, `Team added: ${t.code}`)); say(`Team ${t.code} added.`); return true; },
       addCycle(c) { if (!(isAdmin || isSecops)) return deny("manage cycles"); setState(s => log({ ...s, cycles: [...s.cycles, c] }, null, `Cycle added: ${c.name}`)); say(`${c.name} added.`); return true; },
+// Which ID a self-check report may carry. Admin only; recorded like every other change.
+      setReportIds(mode) {
+        if (!isAdmin) return deny("change which ID reports may use");
+        if (!REPORT_ID_MODES[mode] || mode === state.settings.reportIds) return true;
+        setState(s => log({ ...s, settings: { ...s.settings, reportIds: mode } }, null, "", { field: "reportIds", label: "ID accepted on reports", from: REPORT_ID_MODES[s.settings.reportIds], to: REPORT_ID_MODES[mode] }));
+        say(`Reports now accept: ${REPORT_ID_MODES[mode]}.`); return true;
+      },
       setCheckVersion(version) { if (!(isAdmin || isSecops)) return deny("change the check file"); setState(s => log({ ...s, checkFile: { ...s.checkFile, version, updatedOn: TODAY, by: me.name } }, null, "", { field: "checkVersion", label: "Check file version", from: s.checkFile.version, to: version })); say(`Check file is now version ${version}. Owners download this one from today.`); return true; },
-      importSample() { if (!isAdmin) return deny("import apps"); setState(s => log({ ...s, imported: true, apps: IMPORT_ROWS.filter(r => !s.apps.some(a => a.id === r.id)).reduce((all, r) => [...all, { ...r, gid: nextGid(all), ...born() }], s.apps), teams: s.teams }, null, `Imported ${IMPORT_ROWS.length} apps from a CSV`)); return true; },
+      importSample() { if (!isAdmin) return deny("import apps"); setState(s => log({ ...s, imported: true, apps: IMPORT_ROWS.filter(r => !s.apps.some(a => a.id === r.id)).reduce((all, r) => [...all, { ...r, gid: nextGid(all), portedOn: TODAY, ...born() }], s.apps), teams: s.teams }, null, `Imported ${IMPORT_ROWS.length} apps from a CSV`)); return true; },
       setFindingStatus(f, status) {
         const a = appById(f.appId);
+        if (frozen(a)) return denyFrozen(a);
         const ok = isSecops || (manages(a) && OWNER_STATUSES.includes(status));
         if (!ok) return deny("set that status");
         if (status === f.status) return true;
@@ -206,6 +220,7 @@ export default function GroveV2() {
       // A comment can be edited or deleted only by the person who wrote it. Automatic entries (status changes, confirmed dates) can't be edited.
       editNote(f, i, text) {
         const c = f.notes[i];
+if (frozen(appById(f.appId))) return denyFrozen(appById(f.appId));
         if (!c || c.auto || c.by !== me.name || !canDetail(appById(f.appId))) return deny("edit this comment");
         if (!text.trim()) return false;
         setState(s => touch(s, f, x => ({ notes: x.notes.map((n, k) => k === i ? { ...n, text: text.trim(), edited: TODAY } : n) }), `Edited their own comment on ${fnum(f)}`));
@@ -213,6 +228,7 @@ export default function GroveV2() {
       },
       deleteNote(f, i) {
         const c = f.notes[i];
+if (frozen(appById(f.appId))) return denyFrozen(appById(f.appId));
         if (!c || c.auto || c.by !== me.name || !canDetail(appById(f.appId))) return deny("delete this comment");
         setState(s => touch(s, f, x => ({ notes: x.notes.filter((_, k) => k !== i) }), `Deleted their own comment on ${fnum(f)}`));
         return true;
@@ -224,6 +240,7 @@ export default function GroveV2() {
       },
       // SecOps can add a finding by hand (something they found themselves, outside a self-check).
       addFinding(a, form) {
+if (frozen(a)) return denyFrozen(a);
         if (!isSecops) return deny("add a finding");
         if (!form.title.trim() || !form.check || !form.result) return false;
         const dpo = form.category === "DPO", note = form.result === "note";
@@ -238,20 +255,51 @@ export default function GroveV2() {
         say(`${f.fid} added.`);
         return f.id;
       },
+      // Any SecOps person can correct a finding that SecOps added by hand. Reported findings stay as the report wrote them.
+      updateFinding(f, form) {
+        const a = appById(f.appId);
+        if (frozen(a)) return denyFrozen(a);
+        if (!isSecops || !f.manual) return deny("edit this finding");
+        if (!form.title.trim()) return false;
+        const dpo = form.category === "DPO", note = form.result === "note";
+        const impact = dpo ? "critical" : note ? "none" : form.impact;
+        const next = { check: form.check, title: form.title.trim(), result: form.result, impact, reportImpact: impact, dpo, ifConfirmed: form.result === "cant_tell",
+          rule: form.rule.trim() || "none", evidence: form.evidence.trim(), fix: form.fix.trim(), deadline: note ? null : form.deadline || f.deadline };
+        const changed = Object.keys(next).filter(k => next[k] !== f[k] && !["reportImpact", "ifConfirmed"].includes(k));
+        if (!changed.length) return true;
+        setState(s => touch(s, f, () => next, `${fnum(f)} edited: ${changed.join(", ")}`));
+        say(`${fnum(f)} updated.`); return true;
+      },
+      // The personal data map is the report's and stays locked. SecOps adds dated corrections beside it.
+      addMapNote(sc, text) {
+        const a = appById(sc.appId);
+        if (frozen(a)) return denyFrozen(a);
+        if (!isSecops) return deny("add a correction to the personal data map");
+        if (!text.trim()) return false;
+        setState(s => log({ ...s, selfChecks: s.selfChecks.map(x => x.id === sc.id ? { ...x, pdNotes: [...(x.pdNotes || []), { by: me.name, date: TODAY, text: text.trim() }] } : x) }, a.id, "Correction added to the personal data map"));
+        say("Correction added."); return true;
+      },
       confirmFixBy(f, deadline) {
+if (frozen(appById(f.appId))) return denyFrozen(appById(f.appId));
         if (!isSecops) return deny("confirm a fix-by date");
         setState(s => touch(s, f, x => ({ deadline, confirmed: true, notes: [...x.notes, { by: me.name, date: TODAY, text: `Fix-by confirmed: ${fmtDate(deadline)}`, auto: true }] }), "", { field: "deadline", label: `${fnum(f)} fix-by date`, from: f.confirmed ? fmtDate(f.deadline) : `${fmtDate(f.deadline)} (reference)`, to: `${fmtDate(deadline)} (confirmed)` }));
         return true;
       },
-      setDpoDecision(f, dpoDecision) {
+      // Clearing a DPO finding needs Legal to have been consulted: SecOps names the Legal person, and Grove keeps it on the finding.
+      setDpoDecision(f, dpoDecision, legalName = "") {
+if (frozen(appById(f.appId))) return denyFrozen(appById(f.appId));
         if (!isSecops) return deny("record a DPO decision");
         if (dpoDecision === f.dpoDecision) return true;
+        if (dpoDecision === "Cleared" && !legalName.trim()) { say("Name the person in Legal you consulted before clearing a DPO finding.", "danger"); return false; }
+        const legal = dpoDecision === "Cleared" ? { name: legalName.trim(), date: TODAY, by: me.name } : null;
+        if (legal) setState(s => touch(s, f, x => ({ legalConsulted: legal, notes: [...x.notes, { by: me.name, date: TODAY, auto: true, text: `Legal consulted: ${legal.name}. Recorded by ${me.name}.` }] }), `${fnum(f)}: Legal consulted (${legal.name})`));
         setState(s => touch(s, f, { dpoDecision }, "", { field: "dpoDecision", label: `${fnum(f)} DPO decision`, from: f.dpoDecision, to: dpoDecision }));
         return true;
       },
       decide(a, status, reason) {
+if (frozen(a)) return denyFrozen(a);
         if (!isSecops) return deny("record a review decision");
-        setState(s => log({ ...s, apps: s.apps.map(x => x.id === a.id ? { ...x, review: status, ...stamp() } : x), reviews: [...s.reviews, { appId: a.id, by: me.name, date: TODAY, status, reason }] }, a.id, `Review status: “${a.review}” → “${status}”`));
+        setState(s => log({ ...s, apps: s.apps.map(x => x.id === a.id ? { ...x, review: status, ...stamp() } : x), reviews: [...s.reviews, { appId: a.id, by: me.name, date: TODAY, status, reason, scId: scFor(a.id)?.id || null, scRun: scFor(a.id)?.runDate || null }] }, a.id, `Review status: “${a.review}” → “${status}”`));
         say(`${a.id} is now “${status}”. The owner has been notified.`);
         return true;
       },
@@ -259,7 +307,7 @@ export default function GroveV2() {
     // Runs fn now, or asks first when a form on screen has unsaved changes.
     const guard = (fn, force) => { if (dirty.current.size && !force) setLeave(() => fn); else fn(); };
     const unsaved = (id, on) => { on ? dirty.current.add(id) : dirty.current.delete(id); };
-    return { ...state, role, me, home: acc.nav[0]?.[0] || "myapps", guard, unsaved, userDisabled, isSecops, isLead, isAdmin, isMine, manages, coLeads, canDetail, canEdit, allSc, scFor, fFor, selfCheckStatus, statusOf, actions, say, appById,
+    return { ...state, role, me, home: acc.nav[0]?.[0] || "myapps", guard, unsaved, userDisabled, frozen, isSecops, isLead, isAdmin, isMine, manages, coLeads, canDetail, canEdit, allSc, scFor, fFor, selfCheckStatus, statusOf, actions, say, appById,
       go: (view, extra = {}, force) => guard(() => { dirty.current.clear(); setNav({ view, ...extra }); window.scrollTo(0, 0); }, force) };
   }, [state, role, me, acc.held.join("|"), acc.blocked]);
 
@@ -271,44 +319,46 @@ export default function GroveV2() {
   const View = { myapps: MyApps, register: Register, app: AppPage, approved: ApprovedList, guide: Guide, admin: AdminView, queue: ReviewQueue, findings: FindingsView, dpo: DpoView, dashboard: Dashboard, newapp: RegisterApp, finding: FindingPage }[nav.view] || MyApps;
 
   return (
-    <div style={{ fontFamily: FF, display: "flex", minHeight: "100vh", background: C.mushroom50, color: C.mushroom900 }}>
-      <aside style={{ width: 232, flexShrink: 0, background: C.white, borderRight: `1px solid ${C.mushroom200}`, display: "flex", flexDirection: "column", position: "sticky", top: 0, height: "100vh" }}>
-        <div style={{ padding: "20px 18px 14px", display: "flex", alignItems: "center", gap: 10 }}>
-          <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill={C.kangkong500} /><path d="M14 22V12m0 0c0-3 2-5 6-5 0 4-2 6-6 5Zm0 3c0-2.500-1.500-4-5-4 0 3.500 1.500 5 5 4Z" stroke={C.white} strokeWidth="1.800" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          <div>
-            <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.1 }}>Grove</div>
-            <div style={{ fontSize: 11, color: C.mushroom500 }}>Team-built app register</div>
+    <div style={{ fontFamily: FF, minHeight: "100vh", background: C.mushroom50, color: C.mushroom900 }}>
+      <header style={{ position: "sticky", top: 0, zIndex: 30, background: C.white, borderBottom: `1px solid ${C.mushroom200}` }}>
+        <div style={{ maxWidth: 1252, margin: "0 auto", padding: "10px 36px 0", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginRight: "auto" }}>
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill={C.kangkong500} /><path d="M14 22V12m0 0c0-3 2-5 6-5 0 4-2 6-6 5Zm0 3c0-2.500-1.500-4-5-4 0 3.500 1.500 5 5 4Z" stroke={C.white} strokeWidth="1.800" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <div>
+              <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.1 }}>Grove</div>
+              <div style={{ fontSize: 11, color: C.mushroom500 }}>Team-Built Apps</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 600, color: C.mushroom500, textTransform: "uppercase", letterSpacing: 0.5 }}>Prototype · view as</span>
+            <div style={{ display: "flex", gap: 2, background: C.mushroom100, borderRadius: DS.radius.md, padding: 2 }}>
+              {Object.keys(NAV).map(r => (
+                <button key={r} onClick={() => switchRole(r)} style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, padding: "5px 10px", whiteSpace: "nowrap", border: "none", borderRadius: DS.radius.sm, cursor: "pointer",
+                  background: role === r ? C.white : "transparent", color: role === r ? C.kangkong600 : C.mushroom500, boxShadow: role === r ? DS.shadow.sm : "none" }}>{ROLE_LABEL[r]}</button>
+              ))}
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ width: 32, height: 32, borderRadius: DS.radius.full, background: C.kangkong100, color: C.kangkong700, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700 }}>{me.name.split(" ").map(w => w[0]).join("")}</div>
+            <div><div style={{ fontSize: 13, fontWeight: 600 }}>{me.name}</div><div style={{ fontSize: 11, color: C.mushroom500 }}>{me.title}</div></div>
           </div>
         </div>
-        <nav style={{ padding: "6px 10px", flex: 1 }}>
+        <nav aria-label="Main" style={{ maxWidth: 1252, margin: "0 auto", padding: "6px 28px 0", display: "flex", gap: 2, overflowX: "auto" }}>
           {acc.nav.map(([id, label]) => {
             const active = nav.view === id;
             return (
-              <button key={id} onClick={() => ctx.go(id)} style={{ fontFamily: FF, width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", textAlign: "left", fontSize: 14,
-                fontWeight: active ? 600 : 400, padding: "9px 12px", marginBottom: 2, borderRadius: DS.radius.md, border: "none", cursor: "pointer",
-                background: active ? C.kangkong50 : "transparent", color: active ? C.kangkong700 : C.mushroom700, transition: "all 0.15s" }}>
+              <button key={id} onClick={() => ctx.go(id)} aria-current={active ? "page" : undefined} style={{ fontFamily: FF, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", fontSize: 14,
+                fontWeight: active ? 600 : 400, padding: "9px 10px 10px", border: "none", borderBottom: `2px solid ${active ? C.kangkong500 : "transparent"}`, cursor: "pointer",
+                background: "transparent", color: active ? C.kangkong700 : C.mushroom700, transition: "all 0.15s" }}>
                 {label}
                 {counts[id] ? <span style={{ fontSize: 11, fontWeight: 600, background: active ? C.kangkong500 : C.mushroom200, color: active ? C.white : C.mushroom700, borderRadius: DS.radius.full, padding: "1px 8px" }}>{counts[id]}</span> : null}
               </button>
             );
           })}
         </nav>
-        <div style={{ padding: 14, borderTop: `1px solid ${C.mushroom200}` }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: C.mushroom500, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>Prototype · view as</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 2, background: C.mushroom100, borderRadius: DS.radius.md, padding: 2 }}>
-            {Object.keys(NAV).map(r => (
-              <button key={r} onClick={() => switchRole(r)} style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, padding: "6px 2px", whiteSpace: "nowrap", border: "none", borderRadius: DS.radius.sm, cursor: "pointer",
-                background: role === r ? C.white : "transparent", color: role === r ? C.kangkong600 : C.mushroom500, boxShadow: role === r ? DS.shadow.sm : "none" }}>{ROLE_LABEL[r]}</button>
-            ))}
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>
-            <div style={{ width: 32, height: 32, borderRadius: DS.radius.full, background: C.kangkong100, color: C.kangkong700, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700 }}>{me.name.split(" ").map(w => w[0]).join("")}</div>
-            <div><div style={{ fontSize: 13, fontWeight: 600 }}>{me.name}</div><div style={{ fontSize: 11, color: C.mushroom500 }}>{me.title}</div></div>
-          </div>
-        </div>
-      </aside>
+      </header>
 
-      <main style={{ flex: 1, minWidth: 0, padding: "28px 36px 60px" }}>
+      <main style={{ minWidth: 0, padding: "20px 36px 60px" }}>
         <div style={{ maxWidth: 1180, margin: "0 auto" }}>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 8 }}>
             <Badge label="Prototype · made-up data · nothing is saved" tone="neutral" />

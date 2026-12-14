@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { DS, C, FF, MONO } from "./tokens.js";
 import { FIELDS, PRIORITIES, REVIEW_STATUSES, LINK_CHECKS, OWNER_STATUSES, SECOPS_STATUSES, DPO_DECISIONS, CHECK_NAMES, CYCLE, SLA_LABEL, SAMPLES, TODAY,
-  fmtDate, addDays, isUnconfirmed, needsSelfCheck, incompleteFields, isOpen, validateUpload, ingest, fnum, nextAppId } from "./mock.js";
+  fmtDate, addDays, isUnconfirmed, needsSelfCheck, canSelfCheck, HOLIDAYS, holidaysBetween, incompleteFields, isOpen, validateUpload, ingest, fnum, nextAppId } from "./mock.js";
 import { useUnsaved, Info, Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Chip, Tabs, Banner, Table, Row, td, AppId, PriorityBadge, ReviewBadge, VerdictBadge, SelfCheckCell,
   ResultBadge, ImpactText, StatusBadge, Deadline, DL, AppStatus } from "./ui.jsx";
 
@@ -169,12 +169,12 @@ const Step = ({ n, title, children, done }) => (
 
 export function CheckTab({ ctx, app, sc, setTab }) {
   const [msg, setMsg] = useState(null); const [over, setOver] = useState(false); const [copied, setCopied] = useState(false); const [pending, setPending] = useState(null);
-  const canUpload = ctx.manages(app) || ctx.isSecops;
+  const canUpload = !ctx.frozen(app) && (ctx.manages(app) || ctx.isSecops);
   const sample = [app.id, ...(app.formerIds || [])].map(i => SAMPLES[i]).find(Boolean);
   const earlier = ctx.allSc(app.id).slice(0, -1);
   const prompt = `Run the Sprout App Security Self-Check in the attached file on this app.\nApp ID: ${app.gid}\nTeam ID: ${app.id}\nRegister row: App = ${app.name} · Priority = ${app.priority} · Team = ${app.team} · Owner = ${app.owner} · Still in use? = ${app.inUse} · Used by = ${app.usedBy} · Where it runs = ${app.runs} · Link = ${app.link || "none"} · Backend and sign-in = ${app.backend} · Data it touches = ${app.data} · Sends data to AI? = ${app.ai} · Connects to = ${app.connects || "none"}\nAgent notes: ${app.secopsNotes || "none"}`;
   const take = (fileName, text, report) => {
-    const res = report ? { ok: true, report } : validateUpload(fileName, text, app, ctx.checkFile.version);
+    const res = report ? { ok: true, report } : validateUpload(fileName, text, app, ctx.checkFile.version, ctx.settings.reportIds);
     if (!res.ok) { ctx.actions.logRejected(app, fileName, res.error.split(". ")[0]); return setMsg({ tone: "danger", title: "Not accepted", text: res.error, file: fileName }); }
     setMsg(null); setPending({ fileName, report: { ...res.report, app_id: app.id }, warn: res.warn });
   };
@@ -184,9 +184,10 @@ export function CheckTab({ ctx, app, sc, setTab }) {
   };
   const onFile = async (file) => file && take(file.name, await file.text());
 
-  if (!needsSelfCheck(app)) return <Card><H2>No self-check needed</H2><Muted>Self-checks are for Critical and High apps that are still in use. This app is <b>{app.priority}</b>{app.inUse ? `, “${app.inUse}”` : ""}. If that's wrong, tell SecOps.</Muted></Card>;
+  if (!canSelfCheck(app)) return <Card><H2>No self-check needed</H2><Muted>Self-checks are for apps that are still in use. This app is{app.inUse ? ` “${app.inUse}”` : " retired"}. If that's wrong, tell SecOps.</Muted></Card>;
   return (
     <>
+      {!needsSelfCheck(app) && <Banner tone="info" title="Optional for this app">The self-check is required for Critical and High apps. This app is <b>{app.priority}</b>, so it's your choice, and you can run it any time. If you upload a report, its findings are tracked like any other app's.</Banner>}
       {canUpload && (
         <Card style={{ marginBottom: 16 }}>
           <H2 right={<Muted style={{ fontSize: 12 }}>About 30–45 minutes · nothing in your app gets changed · “I don't know” is a fine answer</Muted>}>{sc ? "Run it again" : "Run the self-check"}</H2>
@@ -249,7 +250,7 @@ export function CheckTab({ ctx, app, sc, setTab }) {
                 {ctx.canEdit(app) && <div style={{ marginTop: 8 }}><Btn small onClick={() => setTab("answers")}>Update the app details</Btn></div>}</Card>}
               {sc.cantTell.length > 0 && <Card><H2>Couldn't be checked</H2>{sc.cantTell.map((c, i) => <div key={i} style={{ fontSize: 13, lineHeight: 1.5 }}><Mono>{c.check}</Mono> · Missing: {c.missing_fact}</div>)}</Card>}
               {sc.notesAnswers.length > 0 && <Card><H2>Answers to SecOps notes</H2>{sc.notesAnswers.map((n, i) => <div key={i} style={{ fontSize: 13, lineHeight: 1.5 }}><Muted>{n.note}</Muted><div style={{ marginTop: 4 }}>{n.answer}</div></div>)}</Card>}
-              <Card><H2>Personal data map</H2><PdMap pd={sc.pd} /></Card>
+              <Card><H2>Personal data map</H2><PdMap pd={sc.pd} /><MapNotes ctx={ctx} sc={sc} app={app} /></Card>
               {earlier.length > 0 && <Card><H2>Earlier reports</H2>{earlier.map(s => <div key={s.id} style={{ fontSize: 12, padding: "4px 0" }}><Mono>{s.file}</Mono></div>)}</Card>}
             </div>
           </div>
@@ -277,14 +278,41 @@ export function PdMap({ pd }) {
   );
 }
 
+// Deadlines count Monday to Friday only. This points out public holidays so the date can be adjusted by hand.
+export function HolidayNote({ from = TODAY, to }) {
+  if (!to || to < from) return null;
+  const days = holidaysBetween(from, to), onIt = HOLIDAYS[to];
+  if (!days.length) return null;
+  return <div style={{ fontFamily: FF, fontSize: 12, lineHeight: 1.45, color: C.mango600, background: C.mango100, borderRadius: DS.radius.sm, padding: "6px 9px", marginTop: 6 }}>
+    {onIt ? <><b>{fmtDate(to)} is a public holiday ({onIt}).</b> </> : null}
+    {days.length === 1 ? "1 public holiday falls" : `${days.length} public holidays fall`} on a working day up to this date: {days.map(d => `${fmtDate(d)} (${HOLIDAYS[d]})`).join(", ")}. Grove doesn't move the date for holidays; change it if the owner needs the extra time.</div>;
+}
+// Dated corrections beside the locked personal data map. SecOps adds them; nobody edits the map itself.
+function MapNotes({ ctx, sc, app }) {
+  const [t, setT] = useState("");
+  useUnsaved(ctx, !!t.trim());
+  const notes = sc.pdNotes || [], can = ctx.isSecops && !ctx.frozen(app);
+  return (
+    <div style={{ borderTop: `1px solid ${C.mushroom100}`, marginTop: 10, paddingTop: 10 }}>
+      <Label>Corrections from SecOps{notes.length ? ` (${notes.length})` : ""}</Label>
+      {notes.length === 0 && <Muted style={{ fontSize: 12 }}>None. The map above is exactly what the report said and can't be edited.</Muted>}
+      {notes.map((n, i) => <div key={i} style={{ fontSize: 13, lineHeight: 1.5, padding: "4px 0" }}>{n.text}<Muted style={{ fontSize: 11, display: "block" }}>{n.by} · {fmtDate(n.date)}</Muted></div>)}
+      {can && <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+        <Input value={t} onChange={setT} placeholder="e.g. Legal reviewed the retention period on 12 Dec" />
+        <Btn small kind="primary" disabled={!t.trim()} onClick={() => ctx.actions.addMapNote(sc, t) && setT("")}>Add</Btn>
+        <Btn small disabled={!t} onClick={() => setT("")}>Cancel</Btn></div>}
+    </div>
+  );
+}
 function ConfirmFixBy({ ctx, f }) {
   const [d, setD] = useState(f.deadline || TODAY);
   return (
-    <div style={{ display: "flex", gap: 8, alignItems: "flex-end", marginTop: 10 }}>
+    <><div style={{ display: "flex", gap: 8, alignItems: "flex-end", marginTop: 10 }}>
       <div style={{ width: 170 }}><Label>{f.confirmed ? "Fix-by (confirmed)" : "Fix-by (SLA reference)"}</Label><Input type="date" value={d} onChange={setD} /></div>
       <Btn small kind={f.confirmed ? "secondary" : "primary"} disabled={!d || (f.confirmed && d === f.deadline)} onClick={() => ctx.actions.confirmFixBy(f, d)}>{f.confirmed ? "Save new date" : "Confirm fix-by"}</Btn>
       {d !== (f.deadline || TODAY) && <Btn small onClick={() => setD(f.deadline || TODAY)}>Cancel</Btn>}
     </div>
+    <HolidayNote to={d} /></>
   );
 }
 
@@ -293,7 +321,7 @@ function Comment({ ctx, f, n, i }) {
   const [draft, setDraft] = useState(null);
   const [asking, setAsking] = useState(false);
   const link = (color) => ({ fontSize: 12, fontWeight: 600, color, cursor: "pointer" });
-  const mine = !n.auto && n.by === ctx.me.name && ctx.canDetail(ctx.appById(f.appId));
+  const mine = !n.auto && n.by === ctx.me.name && ctx.canDetail(ctx.appById(f.appId)) && !ctx.frozen(ctx.appById(f.appId));
   const save = () => ctx.actions.editNote(f, i, draft) && setDraft(null);
   return (
     <div style={{ padding: "8px 0", borderTop: `1px solid ${C.mushroom100}`, fontFamily: FF }}>
@@ -357,11 +385,15 @@ export function FindingCard({ ctx, f, showApp, page }) {
   const [note, setNote] = useState("");
   // Status and DPO decision are saved only when Save is clicked.
   const [st, setSt] = useState(f.status); const [dd, setDd] = useState(f.dpoDecision);
+  const [legalOk, setLegalOk] = useState(false); const [legalName, setLegalName] = useState("");
   const dirty = st !== f.status || dd !== f.dpoDecision;
+  const needLegal = dd === "Cleared" && dd !== f.dpoDecision;   // clearing a DPO finding needs Legal to have been consulted
+  const legalMissing = needLegal && !(legalOk && legalName.trim());
   useUnsaved(ctx, dirty || !!note.trim());
-  const saveF = () => { if (st !== f.status) ctx.actions.setFindingStatus(f, st); if (dd !== f.dpoDecision) ctx.actions.setDpoDecision(f, dd); ctx.say("Changes saved."); };
+  const saveF = () => { if (st !== f.status) ctx.actions.setFindingStatus(f, st); if (dd !== f.dpoDecision && !ctx.actions.setDpoDecision(f, dd, legalOk ? legalName : "")) return; setLegalOk(false); setLegalName(""); ctx.say("Changes saved."); };
   const app = ctx.appById(f.appId);
   const can = ctx.canEdit(app);
+  const sec = ctx.isSecops && !ctx.frozen(app);   // SecOps controls are off while the app is frozen
   const options = ctx.isSecops ? SECOPS_STATUSES : OWNER_STATUSES;
   const closed = !isOpen(f);
   return (
@@ -387,14 +419,20 @@ export function FindingCard({ ctx, f, showApp, page }) {
         <div style={{ borderTop: `1px solid ${C.mushroom100}`, paddingTop: 12 }}>
           <div style={{ display: "flex", gap: 16, alignItems: "flex-end", flexWrap: "wrap" }}>
             <div style={{ width: 230 }}><Label>Status</Label>
-              {can && (ctx.isSecops || OWNER_STATUSES.includes(f.status)) ? <Select value={st} options={options} onChange={setSt} /> : <StatusBadge s={f.status} />}</div>
+              {can && (sec || OWNER_STATUSES.includes(f.status)) ? <Select value={st} options={options} onChange={setSt} /> : <StatusBadge s={f.status} />}</div>
             {f.dpo && <div style={{ width: 180 }}><Label>DPO decision</Label>
-              {ctx.isSecops ? <Select value={dd} options={DPO_DECISIONS} onChange={setDd} /> : <Badge label={f.dpoDecision} tone={f.dpoDecision === "Cleared" ? "success" : f.dpoDecision === "Pending" ? "neutral" : "pending"} />}</div>}
-            {(ctx.isSecops || (can && OWNER_STATUSES.includes(f.status))) && <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <Btn small kind="primary" disabled={!dirty} onClick={saveF}>Save</Btn><Btn small disabled={!dirty} onClick={() => { setSt(f.status); setDd(f.dpoDecision); }}>Cancel</Btn>
-              {dirty && <Muted style={{ fontSize: 12 }}>Not saved yet.</Muted>}</div>}
+              {sec ? <Select value={dd} options={DPO_DECISIONS} onChange={setDd} /> : <Badge label={f.dpoDecision} tone={f.dpoDecision === "Cleared" ? "success" : f.dpoDecision === "Pending" ? "neutral" : "pending"} />}</div>}
+            {(sec || (can && OWNER_STATUSES.includes(f.status))) && <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <Btn small kind="primary" disabled={!dirty || legalMissing} onClick={saveF}>Save</Btn><Btn small disabled={!dirty} onClick={() => { setSt(f.status); setDd(f.dpoDecision); setLegalOk(false); setLegalName(""); }}>Cancel</Btn>
+              {dirty && <Muted style={{ fontSize: 12 }}>{legalMissing ? "Confirm Legal was consulted to save." : "Not saved yet."}</Muted>}</div>}
           </div>
-          {isOpen(f) && (ctx.isSecops ? <ConfirmFixBy ctx={ctx} f={f} /> : !f.confirmed && <Muted style={{ fontSize: 12, display: "block", marginTop: 10 }}>SecOps will agree the fix and its date with the owner. The date shown is the reference from the SLA.</Muted>)}
+          {sec && needLegal && <div style={{ marginTop: 10, background: C.blueberry100, borderRadius: DS.radius.md, padding: "10px 12px" }}>
+            <label style={{ fontFamily: FF, fontSize: 13, fontWeight: 600, display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+              <input type="checkbox" checked={legalOk} onChange={e => setLegalOk(e.target.checked)} /> Legal was consulted on this finding</label>
+            <div style={{ maxWidth: 320, marginTop: 8 }}><Label>Who in Legal</Label><Input value={legalName} onChange={setLegalName} placeholder="Name of the person in Legal" /></div>
+            <Muted style={{ fontSize: 12, display: "block", marginTop: 6 }}>A DPO finding can be cleared only after Legal has been consulted. The name, the date and your name are kept on the finding.</Muted></div>}
+          {f.dpo && f.legalConsulted && <Muted style={{ fontSize: 12, display: "block", marginTop: 8 }}>Legal consulted: <b>{f.legalConsulted.name}</b> · {fmtDate(f.legalConsulted.date)} · recorded by {f.legalConsulted.by}</Muted>}
+          {isOpen(f) && (sec ? <ConfirmFixBy ctx={ctx} f={f} /> : !f.confirmed && <Muted style={{ fontSize: 12, display: "block", marginTop: 10 }}>SecOps will agree the fix and its date with the owner. The date shown is the reference from the SLA.</Muted>)}
           <div style={{ marginTop: 14 }}><Label>Comments{f.notes.length ? ` (${f.notes.length})` : ""}</Label>
             {f.notes.length === 0 && <Muted style={{ fontSize: 12 }}>No comments yet.</Muted>}
             {f.notes.map((n, i) => <Comment key={i} ctx={ctx} f={f} n={n} i={i} />)}

@@ -84,6 +84,12 @@ export const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.s
 export const fmtDate =(iso) => iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
 export const daysBetween = (a, b) => Math.round((new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 86400000);
 export const isUnconfirmed = (v) => !v || /not confirmed|not stated|not sure/i.test(v);
+// Any app still in use can run the check. It is required only for Critical and High apps (needsSelfCheck).
+export const canSelfCheck = (app) => !["No, retire it", "Not mine"].includes(app.inUse) && app.review !== "Retired";
+// Philippine public holidays (sample list; Admin keeps it current in the build). Deadlines still count Monday to Friday only:
+// Grove points out a holiday so SecOps and the owner can adjust a date, it never moves one by itself.
+export const HOLIDAYS = { "2026-12-24": "Christmas Eve", "2026-12-25": "Christmas Day", "2026-12-30": "Rizal Day", "2026-12-31": "Last day of the year", "2027-01-01": "New Year's Day", "2027-04-01": "Maundy Thursday", "2027-04-02": "Good Friday", "2027-04-09": "Araw ng Kagitingan" };
+export const holidaysBetween = (from, to) => Object.keys(HOLIDAYS).filter(d => d >= from && d <= to && ![0, 6].includes(new Date(d + "T00:00:00Z").getUTCDay())).sort();
 export const needsSelfCheck = (app) => (app.priority === "Critical" || app.priority === "High") && !["No, retire it", "Not mine"].includes(app.inUse) && app.review !== "Retired";
 export const incompleteFields = (app) => {
   const keys = app.priority === "Standard" || app.priority === "Retire / confirm" ? ["inUse"] : FIELDS.filter(f => !f.text).map(f => f.key);
@@ -105,10 +111,13 @@ export const STATUS = {
   na:     { label: "No check needed", color: "#ccc9bc" },
 };
 export function appStatus(app, sc, findings) {
-  if (!needsSelfCheck(app)) return { key: "na", reason: "" };
-  if (!sc) return { key: "none", reason: "No self-check uploaded" };
   const open = findings.filter(isOpen);
   const n = (r) => open.filter(f => f.result === r).length;
+  if (!sc) {
+    // A blocker SecOps added by hand counts even when no self-check was uploaded.
+    if (n("blocker")) return { key: "act", reason: `${n("blocker")} blocker${n("blocker") === 1 ? "" : "s"} open, added by SecOps` };
+    return needsSelfCheck(app) ? { key: "none", reason: "No self-check uploaded" } : { key: "na", reason: "" };
+  }
   if (sc.urgent && open.some(f => f.check === "C1" && f.result === "blocker")) return { key: "act", reason: "Data reachable without sign-in" };
   if (n("blocker")) return { key: "act", reason: `${n("blocker")} blocker${n("blocker") === 1 ? "" : "s"} open` };
   if (n("cant_tell")) return { key: "answer", reason: `${n("cant_tell")} to confirm` };
@@ -119,9 +128,11 @@ const findingKey = (f) => [f.check, f.rule, f.title].join("|").toLowerCase().rep
 export const FILE_RE = /^SECURITY-CHECK_([A-Z]+-\d+)_([A-Za-z0-9]{1,30})_(\d{4}-\d{2}-\d{2})(_v\d+)?\.md$/;
 
 // Validate an uploaded report (PRD §4.2). Returns { ok, error?, warn?, report? }.
-export function validateUpload(fileName, text, app, currentVersion = CHECK_VERSION) {
+// Which ID a report may use is an Admin setting (Admin → Check file).
+export const REPORT_ID_MODES = { grove: "Grove ID only", team: "Team ID only", both: "Grove ID or team ID" };
+export function validateUpload(fileName, text, app, currentVersion = CHECK_VERSION, idMode = "grove") {
   const m = FILE_RE.exec(fileName);
-  if (!m) return { ok: false, error: `The file name doesn't match the pattern. Expected something like SECURITY-CHECK_${app.gid}_${app.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 30)}_${TODAY}.md` };
+  if (!m) return { ok: false, error: `The file name doesn't match the pattern. Expected something like SECURITY-CHECK_${idMode === "team" ? app.id : app.gid}_${app.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 30)}_${TODAY}.md` };
   const blocks = [...text.matchAll(/```json\s*([\s\S]*?)```/g)];
   if (!blocks.length) return { ok: false, error: "Couldn't find the “Data for SecOps” block at the end of the report. Ask Claude to write the report again in the exact format." };
   let report;
@@ -130,11 +141,19 @@ export function validateUpload(fileName, text, app, currentVersion = CHECK_VERSI
   // A report matches its app by the permanent Grove ID, the current team ID, or a team ID the app had before it moved.
   const ids = [app.gid, app.id, ...(app.formerIds || [])];
   if (!ids.includes(report.app_id) || !ids.includes(m[1])) return { ok: false, error: `This report is for ${ids.includes(m[1]) ? report.app_id : m[1]}, not ${app.gid} (${app.id}). Open that app and upload it there.` };
-  const usedOld = [report.app_id, m[1]].find(x => (app.formerIds || []).includes(x));
+  // idMode "grove": the Grove ID, except that a team ID is accepted on a report run before the app was moved over
+  // from Grove Lite (app.portedOn). "team": a team ID only. "both": either.
+  const teamIdUsed = [report.app_id, m[1]].find(x => x !== app.gid);
+  const fromLite = !!teamIdUsed && !!app.portedOn && !!report.run_date && report.run_date < app.portedOn;
+  if (idMode === "grove" && teamIdUsed && !fromLite) return { ok: false, error: `This report uses the team ID ${teamIdUsed}. Now that this app is in Grove, reports must use its Grove ID, ${app.gid}, in the file name and in the report. Run the self-check again from this page: the prompt already has the Grove ID.` };
+  if (idMode === "team" && !teamIdUsed) return { ok: false, error: `This report uses the Grove ID ${app.gid}. Grove is set to accept team IDs only, so the file name and the report must use ${app.id}.` };
+  // A team ID changes when an app moves teams. Say so whenever a report carries one the app no longer has.
+  const oldId = [report.app_id, m[1]].find(x => (app.formerIds || []).includes(x));
+  const movedWarn = oldId ? `This report uses ${oldId}, the team ID this app had before it moved to ${app.team}. Its team ID is now ${app.id}. It still matches, because the Grove ID ${app.gid} doesn't change, but use ${idMode === "team" ? app.id : app.gid} next time.` : null;
   if (report.claude_account !== "sprout_confirmed") return { ok: false, error: "The report doesn't confirm it was run on Sprout's Claude workspace. Sign in with your Sprout account and run the check again." };
   if (!report.suggested_verdict || !Array.isArray(report.findings)) return { ok: false, error: "The report is missing its verdict or findings list." };
-  let warn = usedOld ? `This report uses ${usedOld}, the team ID this app had before it moved. It still matches, because the Grove ID ${app.gid} doesn't change.` : null;
-  if (report.check_version !== currentVersion) warn = `This report used check version ${report.check_version}; the current one is ${currentVersion}. SecOps may ask you to run it again.`;
+  let warn = movedWarn || (idMode === "grove" && fromLite ? `This report uses the team ID ${teamIdUsed}. It is accepted because the check was run on ${fmtDate(report.run_date)}, before this app moved to Grove. From now on, use the Grove ID ${app.gid}.` : null);
+  if (report.check_version !== currentVersion) warn = (warn ? warn + " " : "") + `This report used check version ${report.check_version}; the current one is ${currentVersion}. SecOps may ask you to run it again.`;
   const c = report.counts || {};
   const n = (r) => report.findings.filter(f => f.result === r).length;
   if (c.blocker !== n("blocker") || c.fix_by !== n("fix_by") || c.cant_tell !== n("cant_tell")) warn = (warn ? warn + " " : "") + "The counts in the report don't match its findings list. Flagged for SecOps.";
@@ -403,8 +422,9 @@ export function initialState() {
     { date: "2026-12-10", by: "Paolo Lim", appId: "MPS-06", file: "ops hub security check.md", ok: false, reason: "File name doesn't match the pattern" },
     { date: "2026-12-11", by: "Miko Cruz", appId: "TC-034", file: "SECURITY-CHECK_TC-034_BiologsUploader_2026-12-11.md", ok: false, reason: "The “Data for SecOps” block is broken" },
   ].sort((a, b) => a.date.localeCompare(b.date));
-  const withGid = APPS.map((a, i) => ({ ...a, gid: `GRV-${String(i + 1).padStart(4, "0")}` }));
-  return { apps: withGid, findings, selfChecks, reviews, activity, roles, teams, cycles, checkFile, uploads, imported: false };
+  // These apps came over from Grove Lite on the day Grove took over (portedOn). Apps registered in Grove have no portedOn.
+  const withGid = APPS.map((a, i) => ({ ...a, gid: `GRV-${String(i + 1).padStart(4, "0")}`, portedOn: TODAY }));
+  return { apps: withGid, findings, selfChecks, reviews, activity, roles, teams, cycles, checkFile, uploads, imported: false, settings: { reportIds: "grove" } };
 }
 
 // Rows the Admin "import" demo adds, shaped like a register sheet export.

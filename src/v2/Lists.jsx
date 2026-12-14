@@ -3,6 +3,7 @@ import { DS, C, FF } from "./tokens.js";
 import { PRIORITIES, STATUS, CHECK_NAMES, SLA_LABEL, fmtDate, isOpen, isOverdue, fnum, fcat, CATEGORIES } from "./mock.js";
 import { Badge, Btn, Card, H1, Muted, Mono, Select, Input, Table, Row, td, StatusBadge, Deadline, AppStatus, DL, H2 } from "./ui.jsx";
 import { FindingCard, ChangeLog } from "./OwnerViews.jsx";
+import { AddFinding } from "./AppPage.jsx";
 
 // The two register-wide lists, laid out as in Grove Lite: a filter card, a count, then one table.
 const SEV = ["critical", "high", "medium", "low", "none"];
@@ -67,12 +68,12 @@ export function Register({ ctx }) {
           <Row key={a.id} onClick={() => ctx.go("app", { appId: a.id })}>
             <td style={{ ...td, whiteSpace: "nowrap", verticalAlign: "top" }}><div style={{ fontWeight: 700 }}>{a.id}</div><Muted style={{ fontSize: 11 }}>{a.gid}</Muted></td>
             <td style={{ ...td, verticalAlign: "top" }}>{a.name}</td>
-            <td style={{ ...td, verticalAlign: "top" }}>{a.team}</td>
+            <td style={{ ...td, verticalAlign: "top" }}>{a.team}{ctx.frozen(a) && <div><Badge label="Frozen" tone="neutral" /></div>}</td>
             <td style={{ ...td, verticalAlign: "top" }}>{a.owner || "Not stated"}</td>
             <td style={{ ...td, verticalAlign: "top" }}>{a.priority}</td>
             <td style={{ ...td, verticalAlign: "top" }}><AppStatus s={s} reason={detail} /></td>
             <td style={{ ...td, verticalAlign: "top", whiteSpace: "nowrap" }}>{sc ? shortDate(sc.runDate) : <Muted style={{ fontSize: 12 }}>—</Muted>}</td>
-            <td style={{ ...td, verticalAlign: "top", textAlign: "right", fontWeight: open && detail ? 600 : 400 }} title={detail ? "" : "Findings are shown only to the owner, backup, team lead, SecOps and the DPO"}>{detail ? open : <Muted style={{ fontSize: 12 }}>—</Muted>}</td>
+            <td style={{ ...td, verticalAlign: "top", textAlign: "right", fontWeight: open && detail ? 600 : 400 }} title={detail ? "" : "Findings are shown only to the owner, backup, team lead, SecOps and Admins"}>{detail ? open : <Muted style={{ fontSize: 12 }}>—</Muted>}</td>
           </Row>
         ))}
       </Table>
@@ -134,14 +135,18 @@ export function FindingsView({ ctx }) {
 export function FindingPage({ ctx, nav }) {
   const f = ctx.findings.find(x => x.id === nav.findingId);
   const app = f && ctx.appById(f.appId);
-  if (!f || !app || !ctx.canDetail(app)) return <><H1>Finding</H1><Muted>This finding isn't available to you. Findings are shown only to the app's owner, backup, team lead and SecOps.</Muted></>;
+  const [editing, setEditing] = useState(false);
+  if (!f || !app || !ctx.canDetail(app)) return <><H1>Finding</H1><Muted>This finding isn't available to you. Findings are shown only to the app's owner, backup, team lead, SecOps and Admins.</Muted></>;
   const sc = (id) => ctx.allSc(app.id).find(s => s.id === id);
   const first = sc(f.firstSeen), last = sc(f.lastSeen), latest = ctx.scFor(app.id);
+  const canEditF = ctx.isSecops && f.manual && !ctx.frozen(app);
   const fixBy = !f.deadline ? "No fix-by date" : !isOpen(f) ? fmtDate(f.deadline) : f.confirmed ? `${fmtDate(f.deadline)}, confirmed by SecOps${isOverdue(f) ? " · overdue" : ""}` : "Set when SecOps confirms";
   return (
     <>
       <span onClick={() => ctx.go("findings")} style={{ fontFamily: FF, fontSize: 13, fontWeight: 600, color: C.mushroom600, cursor: "pointer" }}>← Findings</span>
       <H1 sub={[fnum(f), f.result !== "note" && cap(f.impact) + (f.ifConfirmed ? " (to confirm)" : ""), RESULT[f.result], f.status].filter(Boolean).join(" · ")}>{f.title}</H1>
+      {canEditF && !editing && <div style={{ marginBottom: 10 }}><Btn small onClick={() => setEditing(true)}>Edit this finding</Btn> <Muted style={{ fontSize: 12 }}>SecOps added it by hand, so SecOps can correct it.</Muted></div>}
+      {editing && <AddFinding ctx={ctx} app={app} finding={f} onClose={() => setEditing(false)} />}
       <Card style={{ marginBottom: 14 }}>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 32px" }}>
           <DL items={[
