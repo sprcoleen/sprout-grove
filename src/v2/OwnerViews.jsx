@@ -83,124 +83,7 @@ export function MyApps({ ctx }) {
   );
 }
 
-// ── App page ──────────────────────────────────────────────────────────────────
-export function AppPage({ ctx, nav }) {
-  const app = ctx.appById(nav.appId);
-  const [tab, setTab] = useState(nav.tab || "overview");
-  if (!app) return <Muted>App not found.</Muted>;
-  const detail = ctx.canDetail(app);
-  const sc = ctx.scFor(app.id);
-  const fs = ctx.fFor(app.id);
-  const tabs = [{ id: "overview", label: "Overview" }, { id: "answers", label: "Register answers", count: incompleteFields(app).length || null },
-    ...(detail ? [{ id: "check", label: "Self-check" }, { id: "findings", label: "Findings", count: fs.filter(isOpen).length || null }, { id: "history", label: "History" }] : [])];
-  return (
-    <>
-      <button onClick={() => ctx.go(ctx.home)} style={{ fontFamily: FF, background: "none", border: "none", color: C.kangkong600, fontSize: 13, fontWeight: 600, cursor: "pointer", padding: 0, marginBottom: 10 }}>← Back</button>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 16 }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <AppId id={app.id} /><h1 style={{ fontFamily: FF, fontSize: 24, fontWeight: 700, margin: 0 }}>{app.name}</h1>
-          </div>
-          <Muted style={{ display: "block", marginTop: 6 }}>{[app.purpose, app.team, `Owner: ${app.owner}`, app.backup && `Backup: ${app.backup}`].filter(Boolean).join(" · ")}</Muted>
-        </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-          <AppStatus s={ctx.statusOf(app)} /><PriorityBadge p={app.priority} /><ReviewBadge s={app.review} />
-        </div>
-      </div>
-      <Tabs tabs={tabs} value={tab} onChange={setTab} />
-      {tab === "overview" && <OverviewTab ctx={ctx} app={app} sc={sc} setTab={setTab} />}
-      {tab === "answers" && <AnswersTab ctx={ctx} app={app} />}
-      {tab === "check" && detail && <CheckTab ctx={ctx} app={app} sc={sc} setTab={setTab} />}
-      {tab === "findings" && detail && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {fs.length === 0 && <Card><Muted>{sc ? "The latest self-check reported no findings." : "No self-check has been uploaded yet, so there are no findings."}</Muted></Card>}
-          {[...fs].sort(byDeadline).map(f => <FindingCard key={f.id} ctx={ctx} f={f} />)}
-        </div>
-      )}
-      {tab === "history" && detail && <HistoryTab ctx={ctx} app={app} />}
-    </>
-  );
-}
-
-function OverviewTab({ ctx, app, sc, setTab }) {
-  const detail = ctx.canDetail(app);
-  const list = todos(ctx, app);
-  const exposed = sc?.urgent && detail;
-  const pdExposed = exposed && sc.pd?.exposure;
-  const [status, setStatus] = useState(app.review); const [reason, setReason] = useState("");
-  return (
-    <>
-      {exposed && (
-        <Banner tone="danger" title="URGENT: data is reachable right now without sign-in">
-          Sprout's rule: exposed apps go behind sign-in or offline within 48 hours — by <b>{fmtDate(addDays(sc.uploadedOn, 2))}</b>{addDays(sc.uploadedOn, 2) < TODAY && app.linkCheck === "Exposed" ? " (passed)" : ""}. SecOps was notified when the report was uploaded ({fmtDate(sc.uploadedOn)}).
-          {pdExposed && <> The exposed data is personal data, so the Legal &amp; Data Protection Office was notified too. If it is a breach, the National Privacy Commission must be told within 72 hours of Sprout knowing.</>}
-          <div style={{ marginTop: 6 }}>Urgent contact: <b>secops@sprout.ph</b>{pdExposed && <> · Privacy: <b>Legal &amp; Data Protection Office</b></>}</div>
-        </Banner>
-      )}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 16, alignItems: "start" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {ctx.manages(app) && (
-            <Card>
-              <H2>{ctx.isMine(app) ? "Needed from you" : "Needed from the owner"}</H2>
-              {list.length === 0 ? <Muted style={{ color: C.kangkong600 }}>Nothing right now.</Muted> : list.map((t, i) => (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: i ? `1px solid ${C.mushroom100}` : "none" }}>
-                  <span style={{ width: 8, height: 8, borderRadius: DS.radius.full, background: t.tone === "danger" ? C.tomato500 : t.tone === "pending" ? C.mango500 : C.mushroom400 }} />
-                  <span style={{ fontSize: 13, flex: 1 }}>{t.text}</span>
-                  {t.tab !== "overview" && <Btn small onClick={() => setTab(t.tab)}>Open</Btn>}
-                </div>
-              ))}
-            </Card>
-          )}
-          {detail && sc && (
-            <Card>
-              <H2 right={<VerdictBadge sc={sc} />}>In plain words</H2>
-              <p style={{ fontSize: 14, lineHeight: 1.6, margin: "0 0 14px", color: C.mushroom800 }}>{sc.summary}</p>
-              <Label>What to do next</Label>
-              <ol style={{ margin: "4px 0 0", paddingLeft: 20, fontSize: 13, lineHeight: 1.7 }}>{sc.nextSteps.map((s, i) => <li key={i}>{s}</li>)}</ol>
-              <div style={{ marginTop: 14, fontSize: 12, color: C.mushroom600, background: C.mushroom50, borderRadius: DS.radius.md, padding: "8px 12px" }}>
-                <b>What happens next: </b>{sc.urgent ? "SecOps has been alerted and will contact the owner today." : "SecOps will review this check and contact the owner about what to fix and by when."} Fix-by dates count once SecOps confirms them.
-                This is the self-check's suggested result ({fmtDate(sc.runDate)}), not approval. SecOps decides; the DPO decides privacy items.
-              </div>
-            </Card>
-          )}
-          {detail && !sc && needsSelfCheck(app) && (
-            <Card><H2>No self-check yet</H2><Muted>{app.priority} apps need a security and privacy self-check. It takes about 30–45 minutes and changes nothing in the app.</Muted>
-              <div style={{ marginTop: 12 }}><Btn kind="primary" onClick={() => setTab("check")}>Start the self-check</Btn></div></Card>
-          )}
-          {!detail && <Card><H2>Security detail is restricted</H2><Muted>The self-check report and findings for this app are visible to its owner and backup, their team lead, SecOps and the DPO only{ctx.isAdmin ? " — not to Admins" : ""}. You can see whether a report was received and the app's review status.</Muted></Card>}
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <Card>
-            <H2>At a glance</H2>
-            <DL items={[["Review status", <ReviewBadge s={app.review} />], ["Self-check", <SelfCheckCell status={ctx.selfCheckStatus(app)} sc={detail ? sc : null} />],
-              ["Link check", app.linkCheck], ["Used by", app.usedBy || "—"], ["Where it runs", app.runs || "—"], ["Data it touches", app.data || "—"], ["Sends data to AI?", app.ai || "—"],
-              app.link && ["Link", <Mono>{app.link}</Mono>]]} />
-          </Card>
-          {ctx.isSecops && (
-            <Card style={{ borderColor: C.blueberry400 }}>
-              <H2>SecOps decision</H2>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
-                <div><Label>Priority</Label><Select value={app.priority} options={PRIORITIES} onChange={v => ctx.actions.updateApp(app.id, { priority: v }, `Priority set to ${v}`)} /></div>
-                <div><Label>Link check</Label><Select value={app.linkCheck} options={LINK_CHECKS} onChange={v => ctx.actions.updateApp(app.id, { linkCheck: v }, `Link check set to ${v}`)} /></div>
-              </div>
-              <Label>Review status</Label><Select value={status} options={REVIEW_STATUSES} onChange={setStatus} />
-              <div style={{ marginTop: 8 }}><Label>Reason (the owner sees this)</Label><Input value={reason} onChange={setReason} placeholder="e.g. Link check and repo confirmed" /></div>
-              <div style={{ marginTop: 10 }}><Btn kind="primary" disabled={status === app.review || !reason.trim()} onClick={() => { ctx.actions.decide(app, status, reason); setReason(""); }}>Record decision</Btn></div>
-              <div style={{ marginTop: 14 }}><Label>Notes for the next self-check</Label>
-                <Input value={app.secopsNotes} onChange={v => ctx.actions.updateApp(app.id, { secopsNotes: v }, "SecOps notes changed")} placeholder="What you want the check to confirm" /></div>
-            </Card>
-          )}
-          {ctx.reviews.filter(r => r.appId === app.id).slice(-1).map((r, i) => (
-            <Card key={i}><H2>Latest decision</H2><ReviewBadge s={r.status} />
-              <p style={{ fontSize: 13, margin: "8px 0 4px", lineHeight: 1.5 }}>{r.reason}</p><Muted style={{ fontSize: 12 }}>{r.by} · {fmtDate(r.date)}</Muted></Card>
-          ))}
-        </div>
-      </div>
-    </>
-  );
-}
-
-function AnswersTab({ ctx, app }) {
+export function AnswersTab({ ctx, app }) {
   const can = ctx.canEdit(app);
   const inc = incompleteFields(app).map(f => f.key);
   const short = app.priority === "Standard" || app.priority === "Retire / confirm";
@@ -247,7 +130,7 @@ const Step = ({ n, title, children, done }) => (
   </div>
 );
 
-function CheckTab({ ctx, app, sc, setTab }) {
+export function CheckTab({ ctx, app, sc, setTab }) {
   const [msg, setMsg] = useState(null); const [over, setOver] = useState(false); const [copied, setCopied] = useState(false); const [pending, setPending] = useState(null);
   const canUpload = ctx.manages(app) || ctx.isSecops;
   const sample = SAMPLES[app.id];
@@ -437,7 +320,7 @@ export function FindingCard({ ctx, f, showApp, page }) {
   );
 }
 
-function HistoryTab({ ctx, app }) {
+export function HistoryTab({ ctx, app }) {
   const rows = ctx.activity.filter(a => a.appId === app.id).slice().reverse();
   return (
     <Table head={["When", "Who", "What happened"]} empty={rows.length ? null : "Nothing yet."}>

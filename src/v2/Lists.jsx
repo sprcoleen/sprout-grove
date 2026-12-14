@@ -20,7 +20,7 @@ const Tick = ({ label, on, set }) => (
   </label>
 );
 const FilterCard = ({ children }) => <Card style={{ marginBottom: 12 }}><div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>{children}</div></Card>;
-const Tag = ({ children }) => <span style={{ fontFamily: FF, fontSize: 10, fontWeight: 600, color: C.mushroom700, border: `1px solid ${C.mushroom300}`, borderRadius: DS.radius.sm, padding: "0 5px", whiteSpace: "nowrap" }}>{children}</span>;
+export const Tag = ({ children }) => <span style={{ fontFamily: FF, fontSize: 10, fontWeight: 600, color: C.mushroom700, border: `1px solid ${C.mushroom300}`, borderRadius: DS.radius.sm, padding: "0 5px", whiteSpace: "nowrap" }}>{children}</span>;
 const uniq = (xs) => [...new Set(xs)].sort();
 
 function exportCsv(name, head, rows) {

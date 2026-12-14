@@ -5,7 +5,8 @@ import { RegisterApp } from "./RegisterApp.jsx";
 import { Dashboard } from "./Dashboard.jsx";
 import { AdminView } from "./AdminViews.jsx";
 import { Badge } from "./ui.jsx";
-import { MyApps, AppPage, ApprovedList, Guide } from "./OwnerViews.jsx";
+import { MyApps, ApprovedList, Guide } from "./OwnerViews.jsx";
+import { AppPage } from "./AppPage.jsx";
 import { Register, FindingsView, FindingPage } from "./Lists.jsx";
 import { ReviewQueue, DpoView } from "./ReviewViews.jsx";
 
