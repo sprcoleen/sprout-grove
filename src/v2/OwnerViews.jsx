@@ -5,7 +5,9 @@ import { FIELDS, PRIORITIES, REVIEW_STATUSES, LINK_CHECKS, OWNER_STATUSES, SECOP
 import { Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Chip, Tabs, Banner, Table, Row, td, AppId, PriorityBadge, ReviewBadge, VerdictBadge, SelfCheckCell,
   ResultBadge, ImpactText, StatusBadge, Deadline, DL } from "./ui.jsx";
 
-const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+import ProcessFlow from "./ProcessFlow.jsx";
+
+const plural =(n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const byDeadline = (a, b) => (isOpen(b) - isOpen(a)) || (a.deadline || "9999").localeCompare(b.deadline || "9999");
 
 // What the owner still has to do on an app (PRD §4.1, §4.4).
@@ -477,6 +479,7 @@ export function Guide() {
   return (
     <>
       <H1 sub="How the register and the self-check work, in plain words.">Guide</H1>
+      <ProcessFlow />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, alignItems: "start" }}>
         <Card><H2>What counts as a team-built app</H2><P>Any app, tool, macro or agent a Sprout team built or deployed outside the core product, with or without AI. If your team made it and people use it, it belongs in the register.</P>
           <H2 style={{ marginTop: 16 }}>What you do</H2>

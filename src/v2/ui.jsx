@@ -173,6 +173,6 @@ export function Deadline({ f }) {
 }
 export const DL = ({ items }) => (
   <div style={{ display: "grid", gridTemplateColumns: "170px 1fr", rowGap: 8, columnGap: 12 }}>
-    {items.filter(Boolean).map(([k, v]) => <React.Fragment key={k}><Muted>{k}</Muted><div style={{ fontFamily: FF, fontSize: 13, color: C.mushroom900, lineHeight: 1.5 }}>{v}</div></React.Fragment>)}
+    {items.filter(Boolean).map(([k, v], i) => <React.Fragment key={i}><Muted>{k}</Muted><div style={{ fontFamily: FF, fontSize: 13, color: C.mushroom900, lineHeight: 1.5 }}>{v}</div></React.Fragment>)}
   </div>
 );
