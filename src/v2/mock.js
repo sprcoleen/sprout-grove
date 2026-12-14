@@ -16,14 +16,38 @@ export const PEOPLE = {
 // ── Register choices (PRD §3.1) ───────────────────────────────────────────────
 export const FIELDS = [
   { key: "inUse",   label: "Still in use?",       hint: "Is the app still used, and is it yours?", options: ["Yes, live", "Not live yet", "No, retire it", "Not mine"] },
-  { key: "usedBy",  label: "Used by",             hint: "Who opens it or receives its output", options: ["Internal", "Clients", "Internal and clients", "Partners", "Public"] },
-  { key: "runs",    label: "Where it runs",       hint: "Where the app or file lives. For Vercel, say whose account.", options: ["Sprout Azure", "Vercel, Sprout team", "Vercel, personal account", "Netlify", "Sprout Markup", "Google Workspace (Apps Script)", "File on a computer", "Other"] },
+  { key: "usedBy",  label: "Used by",             hint: "Who opens it or receives its output", options: ["Internal", "Clients", "Partners", "Public"] },
+  { key: "runs",    label: "Where it runs",       hint: "Where the app or file lives. For Vercel, say whose account.", options: ["File on a computer", "Sprout Markup", "Google Apps Script (Sprout account)", "Sprout Azure", "Vercel, Sprout account", "Vercel, personal account", "Other cloud, Sprout account", "Other cloud, personal account", "Not sure"] },
   { key: "link",    label: "Link",                hint: "The address people open. Leave blank for files.", text: true },
-  { key: "backend", label: "Backend and sign-in", hint: "Does it have a server or database, and how do people sign in?", options: ["No backend", "Backend, Sprout Google sign-in", "Backend, other login", "Backend, no login"] },
-  { key: "data",    label: "Data it touches",     hint: "The most sensitive data it reads, stores or sends", options: ["Employee data (payroll, bank, IDs, tax, health)", "Business data (clients, finance, sales)", "No real data"] },
-  { key: "ai",      label: "Sends data to AI?",   hint: "Whether it sends data to an AI model, and on whose account", options: ["No", "Yes, Sprout account", "Yes, personal account"] },
+  { key: "backend", label: "Backend and sign-in", hint: "Does it have a server or database, and how do people sign in?", options: ["No backend", "Backend, Sprout Google sign-in", "Backend, other login", "Backend, no login", "Not sure"] },
+  { key: "data",    label: "Data it touches",     hint: "The data it reads, stores or sends", options: ["Employee data (payroll, bank, IDs, tax, health)", "Tickets or support data", "Client business data (clients, finance, sales)", "Staff names and work emails, or internal records", "No real data"] },
+  { key: "ai",      label: "Sends data to AI?",   hint: "Whether it sends data to an AI model, and on whose account", options: ["No", "Yes, Sprout account", "Yes, personal account", "Not sure"] },
   { key: "connects",label: "Connects to",         hint: "Systems it signs in to or pulls data from, e.g. NetSuite, HubSpot, Sprout API", text: true },
 ];
+// The Register an app form asks the same questions, in Grove Lite's wording and order.
+export const NO_DATA = "No real data";
+const opts = (k) => FIELDS.find(f => f.key === k).options;
+export const REG_FORM = [
+  { key: "inUse",   label: "Is it still in use?", options: ["Yes, live", "Not live yet", "No, retire it"] },
+  { key: "usedBy",  label: "Who uses it?", options: opts("usedBy") },
+  { key: "runs",    label: "Where does it run?", options: opts("runs") },
+  { key: "backend", label: "Does it have a backend, and how do people sign in?", options: opts("backend") },
+  { key: "data",    label: "What data does it touch?", options: opts("data"), multi: true },
+  { key: "ai",      label: "Does it send data to an AI service?", options: opts("ai") },
+];
+export const emailOf = (name) => `${name.toLowerCase().replace(/[^a-z ]/g, "").trim().split(/\s+/).join(".")}@sprout.ph`;
+// Prototype rule for the priority Grove sets on registration (Grove Lite's exact rule isn't visible; SecOps can change it).
+export function suggestPriority(f) {
+  const data = Array.isArray(f.data) ? f.data : String(f.data || "").split(", ");
+  const real = data.some(d => d && d !== NO_DATA);
+  if (f.inUse === "No, retire it") return "Retire / confirm";
+  const employee = data.some(d => d.startsWith("Employee data"));
+  const outside = ["Clients", "Partners", "Public"].includes(f.usedBy);
+  const personal = /personal account/.test(f.runs || "") || f.ai === "Yes, personal account";
+  if (real && (employee || f.backend === "Backend, no login" || personal || f.usedBy === "Public")) return "Critical";
+  if (real || outside || /^Backend|Not sure/.test(f.backend || "") || /^Yes|Not sure/.test(f.ai || "")) return "High";
+  return "Standard";
+}
 export const PRIORITIES = ["Critical", "High", "Standard", "Retire / confirm"];
 export const REVIEW_STATUSES = ["Not started", "In review", "Approved", "Approved + fix-by", "Excluded (fixes required)", "Retired"];
 export const LINK_CHECKS = ["Not checked", "Login required", "Exposed", "Not reachable"];
@@ -52,14 +76,35 @@ export const addWorkingDays = (iso, n) => {
 export const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 export const fmtDate =(iso) => iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
 export const daysBetween = (a, b) => Math.round((new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 86400000);
-export const isUnconfirmed = (v) => !v || /not confirmed|not stated/i.test(v);
+export const isUnconfirmed = (v) => !v || /not confirmed|not stated|not sure/i.test(v);
 export const needsSelfCheck = (app) => (app.priority === "Critical" || app.priority === "High") && !["No, retire it", "Not mine"].includes(app.inUse) && app.review !== "Retired";
 export const incompleteFields = (app) => {
   const keys = app.priority === "Standard" || app.priority === "Retire / confirm" ? ["inUse"] : FIELDS.filter(f => !f.text).map(f => f.key);
   return FIELDS.filter(f => keys.includes(f.key) && isUnconfirmed(app[f.key]));
 };
 export const isOpen = (f) => !CLOSED.includes(f.status) && f.result !== "note";
-export const isOverdue = (f) => isOpen(f) && f.deadline && f.deadline < TODAY;
+// A fix-by date only counts once SecOps has confirmed it; until then the SLA date is a reference (as in Grove Lite).
+export const isOverdue = (f) => isOpen(f) && f.confirmed && f.deadline && f.deadline < TODAY;
+export const fnum = (f) => `F-${String(f.num).padStart(4, "0")}`;
+
+// One plain status per app, derived from its latest self-check and open findings (Grove Lite's model).
+export const STATUS = {
+  act:    { label: "Act now",        color: "#e53e3e" },
+  answer: { label: "Needs an answer", color: "#dd6b20" },
+  passed: { label: "Check passed",   color: "#2d8c2d" },
+  none:   { label: "Not checked",    color: "#b0ac9c" },
+  na:     { label: "No check needed", color: "#ccc9bc" },
+};
+export function appStatus(app, sc, findings) {
+  if (!needsSelfCheck(app)) return { key: "na", reason: "" };
+  if (!sc) return { key: "none", reason: "No self-check uploaded" };
+  const open = findings.filter(isOpen);
+  const n = (r) => open.filter(f => f.result === r).length;
+  if (sc.urgent && open.some(f => f.check === "C1" && f.result === "blocker")) return { key: "act", reason: "Data reachable without sign-in" };
+  if (n("blocker")) return { key: "act", reason: `${n("blocker")} blocker${n("blocker") === 1 ? "" : "s"} open` };
+  if (n("cant_tell")) return { key: "answer", reason: `${n("cant_tell")} to confirm` };
+  return { key: "passed", reason: n("fix_by") ? `${n("fix_by")} to fix by a date` : "Nothing open" };
+}
 const findingKey = (f) => [f.check, f.rule, f.title].join("|").toLowerCase().replace(/\s+/g, " ");
 
 export const FILE_RE = /^SECURITY-CHECK_([A-Z]+-\d+)_([A-Za-z0-9]{1,30})_(\d{4}-\d{2}-\d{2})(_v\d+)?\.md$/;
@@ -98,6 +143,7 @@ export function ingest(report, fileName, prevFindings, uploadedBy, uploadedOn = 
   const seen = new Set();
   const others = prevFindings.filter(f => f.appId !== appId);
   const mine = prevFindings.filter(f => f.appId === appId);
+  let nextNum = Math.max(0, ...prevFindings.map(f => f.num || 0));
   const merged = report.findings.map((rf, i) => {
     const key = findingKey(rf);
     const old = mine.find(f => f.key === key);
@@ -107,7 +153,7 @@ export function ingest(report, fileName, prevFindings, uploadedBy, uploadedOn = 
       id: `${appId}:${scId}:${rf.id || i}`, key, appId, firstSeen: scId, lastSeen: scId, fid: rf.id, check: rf.check, title: rf.title,
       result: rf.result, impact: level, ifConfirmed: rf.result === "cant_tell", rule: rf.rule || "none", dpo: !!rf.dpo || /^\[DPO\]/.test(rf.rule || ""),
       evidence: rf.evidence, fix: rf.fix, deadline: level in SLA ? addWorkingDays(report.run_date, SLA[level]) : null,
-      status: rf._status || "Open", notes: rf._notes || [], dpoDecision: "Pending",
+      status: rf._status || "Open", notes: rf._notes || [], dpoDecision: "Pending", num: ++nextNum, confirmed: false,
     };
   });
   const gone = mine.filter(f => !seen.has(f.id)).map(f => CLOSED.includes(f.status) ? f : {
@@ -273,6 +319,8 @@ export const SAMPLES = {
 export function initialState() {
   let findings = []; const selfChecks = [];
   for (const r of REPORTS) { const out = ingest(r.report, r.file, findings, r.by, r.on); findings = out.findings; selfChecks.push(out.sc); }
+  // SecOps has already confirmed fix-by dates on the apps it has decided.
+  findings = findings.map(f => ["MPS-04", "MPS-06", "TC-021", "TC-040", "FIN-01"].includes(f.appId) ? { ...f, confirmed: true } : f);
   const reviews = [
     { appId: "MPS-04", by: "Marco Tan", date: "2026-12-11", status: "Excluded (fixes required)", reason: "Data routes answer without sign-in. Owner asked to take the app offline today." },
     { appId: "MPS-06", by: "Marco Tan", date: "2026-12-12", status: "Excluded (fixes required)", reason: "Key confirmed live. Rotate, then re-run the check." },

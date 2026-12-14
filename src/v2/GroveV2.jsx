@@ -1,17 +1,19 @@
 import React, { useMemo, useState } from "react";
 import { DS, C, FF } from "./tokens.js";
-import { PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate, IMPORT_ROWS } from "./mock.js";
+import { PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate, IMPORT_ROWS, appStatus, fnum, emailOf } from "./mock.js";
+import { RegisterApp } from "./RegisterApp.jsx";
+import { Dashboard } from "./Dashboard.jsx";
 import { AdminView } from "./AdminViews.jsx";
 import { Badge } from "./ui.jsx";
 import { MyApps, Register, AppPage, ApprovedList, Guide } from "./OwnerViews.jsx";
-import { ReviewQueue, FindingsView, DpoView, Summary } from "./ReviewViews.jsx";
+import { ReviewQueue, FindingsView, DpoView } from "./ReviewViews.jsx";
 
 const NAV = {
-  owner:  [["myapps", "My apps"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
-  lead:   [["myapps", "My team's apps"], ["findings", "Findings"], ["summary", "Summary"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
-  secops: [["queue", "Review queue"], ["register", "Register"], ["findings", "Findings"], ["dpo", "DPO"], ["summary", "Summary"], ["approved", "Approved list"], ["admin", "Admin"], ["guide", "Guide"]],
-  dpo:    [["dpo", "DPO"], ["findings", "Findings"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
-  admin:  [["admin", "Admin"], ["register", "Register"], ["summary", "Summary"], ["approved", "Approved list"], ["guide", "Guide"]],
+  owner:  [["myapps", "My apps"], ["dashboard", "Dashboard"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
+  lead:   [["myapps", "My team's apps"], ["findings", "Findings"], ["dashboard", "Dashboard"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
+  secops: [["queue", "Review queue"], ["register", "Register"], ["findings", "Findings"], ["dpo", "DPO"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["admin", "Admin"], ["guide", "Guide"]],
+  dpo:    [["dpo", "DPO"], ["dashboard", "Dashboard"], ["findings", "Findings"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
+  admin:  [["admin", "Admin"], ["register", "Register"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["guide", "Guide"]],
 };
 const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", dpo: "DPO", admin: "Admin" };
 
@@ -25,7 +27,7 @@ export default function GroveV2() {
   const ctx = useMemo(() => {
     const { apps, findings, selfChecks } = state;
     const isSecops = role === "secops", isDpo = role === "dpo", isLead = role === "lead", isAdmin = role === "admin";
-    const isMine = (a) => a.owner === me.name || a.backup === me.name;
+    const isMine = (a) => a.owner === me.name || a.backup === me.name || [a.ownerEmail, a.backup].includes(emailOf(me.name));
     // "manages" = owner, backup, or the lead of the app's team (PRD §6).
     const manages = (a) => isMine(a) || (isLead && a.team === me.team);
     const canDetail = (a) => isSecops || isDpo || manages(a);   // Admin is deliberately left out
@@ -33,6 +35,7 @@ export default function GroveV2() {
     const allSc = (id) => selfChecks.filter(s => s.appId === id);
     const scFor = (id) => allSc(id).slice(-1)[0] || null;
     const fFor = (id) => findings.filter(f => f.appId === id);
+    const statusOf = (a) => appStatus(a, scFor(a.id), fFor(a.id));
     const selfCheckStatus = (a) => !needsSelfCheck(a) ? "Not required" : scFor(a.id) ? "Received" : TODAY > CYCLE.updateBy ? "Missing" : "Not received";
     const say = (text, tone = "success") => { setToast({ text, tone }); setTimeout(() => setToast(null), 3500); };
     const deny = (what) => { say(`You don't have permission to ${what}.`, "danger"); console.warn("[grove-v2] blocked:", what, "as", role); return false; };
@@ -50,9 +53,9 @@ export default function GroveV2() {
       addApp(form) {
         const n = Math.max(0, ...apps.filter(a => a.team === form.team).map(a => parseInt(a.id.split("-")[1], 10))) + 1;
         const id = `${form.team}-${String(n).padStart(2, "0")}`;
-        const a = { id, backup: "", priority: "High", review: "Not started", linkCheck: "Not checked", secopsNotes: "", usedBy: "", runs: "", link: "", backend: "", data: "", ai: "", connects: "", inUse: "Yes, live", ...form };
-        setState(s => log({ ...s, apps: [...s.apps, a] }, id, "Added to the register"));
-        say(`Added as ${id}. SecOps will confirm its priority.`);
+        const a = { id, backup: "", priority: "High", review: "Not started", linkCheck: "Not checked", secopsNotes: "", usedBy: "", runs: "", link: "", backend: "", data: "", ai: "", connects: "", inUse: "Yes, live", purpose: "", ...form };
+        setState(s => log({ ...s, apps: [...s.apps, a] }, id, `Registered by ${me.name} · priority set to ${a.priority}`));
+        say(`Registered as ${id} · ${a.priority}. SecOps can change the priority.`);
         return id;
       },
       upload(a, fileName, report) {
@@ -84,6 +87,11 @@ export default function GroveV2() {
         setState(s => ({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, notes: [...x.notes, { by: me.name, date: TODAY, text }] } : x) }));
         return true;
       },
+      confirmFixBy(f, deadline) {
+        if (!isSecops) return deny("confirm a fix-by date");
+        setState(s => log({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, deadline, confirmed: true, notes: [...x.notes, { by: me.name, date: TODAY, text: `Fix-by confirmed: ${fmtDate(deadline)}` }] } : x) }, f.appId, `${fnum(f)} fix-by confirmed for ${fmtDate(deadline)}`));
+        return true;
+      },
       setDpoDecision(f, dpoDecision) {
         if (!isDpo) return deny("record a DPO decision");
         setState(s => log({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, dpoDecision } : x) }, f.appId, `DPO decision on ${f.fid}: ${dpoDecision}`));
@@ -96,7 +104,7 @@ export default function GroveV2() {
         return true;
       },
     };
-    return { ...state, role, me, home: NAV[role][0][0], isSecops, isDpo, isLead, isAdmin, isMine, manages, canDetail, canEdit, allSc, scFor, fFor, selfCheckStatus, actions, say, appById,
+    return { ...state, role, me, home: NAV[role][0][0], isSecops, isDpo, isLead, isAdmin, isMine, manages, canDetail, canEdit, allSc, scFor, fFor, selfCheckStatus, statusOf, actions, say, appById,
       go: (view, extra = {}) => { setNav({ view, ...extra }); window.scrollTo(0, 0); } };
   }, [state, role, me]);
 
@@ -105,7 +113,7 @@ export default function GroveV2() {
   const myOpen = state.findings.filter(f => isOpen(f) && ctx.manages(ctx.appById(f.appId))).length;
   const counts = { queue: queueCount, myapps: myOpen || null, dpo: state.findings.filter(f => f.dpo && f.dpoDecision === "Pending").length };
 
-  const View = { myapps: MyApps, register: Register, app: AppPage, approved: ApprovedList, guide: Guide, admin: AdminView, queue: ReviewQueue, findings: FindingsView, dpo: DpoView, summary: Summary }[nav.view] || MyApps;
+  const View = { myapps: MyApps, register: Register, app: AppPage, approved: ApprovedList, guide: Guide, admin: AdminView, queue: ReviewQueue, findings: FindingsView, dpo: DpoView, dashboard: Dashboard, newapp: RegisterApp }[nav.view] || MyApps;
 
   return (
     <div style={{ fontFamily: FF, display: "flex", minHeight: "100vh", background: C.mushroom50, color: C.mushroom900 }}>

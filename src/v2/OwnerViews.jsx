@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import { DS, C, FF, MONO } from "./tokens.js";
 import { FIELDS, PRIORITIES, REVIEW_STATUSES, LINK_CHECKS, OWNER_STATUSES, SECOPS_STATUSES, DPO_DECISIONS, CHECK_NAMES, CYCLE, SLA_LABEL, SAMPLES, TODAY,
-  fmtDate, addDays, isUnconfirmed, needsSelfCheck, incompleteFields, isOpen, validateUpload } from "./mock.js";
+  fmtDate, addDays, isUnconfirmed, needsSelfCheck, incompleteFields, isOpen, validateUpload, ingest, fnum } from "./mock.js";
 import { Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Chip, Tabs, Banner, Table, Row, td, AppId, PriorityBadge, ReviewBadge, VerdictBadge, SelfCheckCell,
-  ResultBadge, ImpactText, StatusBadge, Deadline, DL } from "./ui.jsx";
+  ResultBadge, ImpactText, StatusBadge, Deadline, DL, AppStatus } from "./ui.jsx";
 
 import ProcessFlow from "./ProcessFlow.jsx";
 
@@ -19,21 +19,22 @@ export function todos(ctx, app) {
   const inc = incompleteFields(app);
   if (inc.length) out.push({ text: `Answer ${plural(inc.length, "question")} still marked “not confirmed” or “not stated”`, tab: "answers", tone: "pending" });
   if (needsSelfCheck(app) && !sc) out.push({ text: `Run the self-check and upload the report (was due ${fmtDate(CYCLE.updateBy)})`, tab: "check", tone: "danger" });
-  if (open.length) out.push({ text: `Fix ${plural(open.length, "finding")}; next due ${open[0].deadline ? fmtDate(open[0].deadline) : "—"}`, tab: "findings", tone: "pending" });
+  const dated = open.filter(f => f.confirmed), waiting = open.filter(f => !f.confirmed);
+  if (dated.length) out.push({ text: `Fix ${plural(dated.length, "finding")}; next due ${fmtDate(dated[0].deadline)}`, tab: "findings", tone: "pending" });
+  if (waiting.length) out.push({ text: `${plural(waiting.length, "finding")} waiting for SecOps to confirm what to fix and by when. Nothing to do until then.`, tab: "findings", tone: "neutral" });
   if (needsSelfCheck(app) && !app.backup) out.push({ text: "Name a backup person", tab: "answers", tone: "neutral" });
   return out;
 }
 
 // ── My apps ───────────────────────────────────────────────────────────────────
 export function MyApps({ ctx }) {
-  const [adding, setAdding] = useState(false);
   const mine = ctx.apps.filter(ctx.manages);
   const lead = ctx.isLead;
   const orphans = mine.filter(a => isUnconfirmed(a.owner) || a.inUse === "Not mine");
   return (
     <>
       <H1 sub={lead ? `Every app in ${ctx.me.team}. As team lead you can open, edit and upload for any of them, and change who owns each one.` : "Apps where you're the owner or the backup, and what each one needs from you."}
-        right={<Btn kind="primary" onClick={() => setAdding(true)}>Add an app</Btn>}>{lead ? "My team's apps" : "My apps"}</H1>
+        right={<Btn kind="primary" onClick={() => ctx.go("newapp")}>+ Register an app</Btn>}>{lead ? "My team's apps" : "My apps"}</H1>
       {lead && orphans.length > 0 && (
         <Banner tone="danger" title={`${plural(orphans.length, "app")} in your team ${orphans.length === 1 ? "needs" : "need"} an owner`}>
           {orphans.map(a => <div key={a.id}><b>{a.id} {a.name}</b>: {a.inUse === "Not mine" ? `${a.owner} says it isn't theirs.` : "no owner stated."} <span onClick={() => ctx.go("app", { appId: a.id, tab: "answers" })} style={{ color: C.kangkong600, fontWeight: 600, cursor: "pointer" }}>Name the owner →</span></div>)}
@@ -42,7 +43,6 @@ export function MyApps({ ctx }) {
       <Banner tone="pending" title={`Revalidation is under way: ${fmtDate(CYCLE.reviewFrom)} to ${fmtDate(CYCLE.reviewTo)}`}>
         Register answers and self-check reports were due {fmtDate(CYCLE.updateBy)}. On {fmtDate(CYCLE.publish)}, apps that pass become the approved list; apps found vulnerable are excluded until fixed.
       </Banner>
-      {adding && <AddApp ctx={ctx} onClose={() => setAdding(false)} />}
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {mine.map(app => {
           const list = todos(ctx, app);
@@ -53,11 +53,11 @@ export function MyApps({ ctx }) {
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <AppId id={app.id} /><span style={{ fontSize: 16, fontWeight: 600 }}>{app.name}</span><PriorityBadge p={app.priority} />
                   </div>
-                  <Muted style={{ display: "block", marginTop: 4 }}>{app.purpose}{lead ? ` · Owner: ${app.owner}` : ""}</Muted>
+                  <Muted style={{ display: "block", marginTop: 4 }}>{[app.purpose, lead && `Owner: ${app.owner}`].filter(Boolean).join(" · ")}</Muted>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
                   <ReviewBadge s={app.review} />
-                  <SelfCheckCell status={ctx.selfCheckStatus(app)} sc={ctx.scFor(app.id)} />
+                  <AppStatus s={ctx.statusOf(app)} reason />
                 </div>
               </div>
               <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.mushroom100}` }}>
@@ -83,26 +83,6 @@ export function MyApps({ ctx }) {
   );
 }
 
-function AddApp({ ctx, onClose }) {
-  const teams = ctx.teams.map(t => t.code);
-  const [f, setF] = useState({ name: "", team: teams.includes(ctx.me.team) ? ctx.me.team : teams[0], purpose: "" });
-  return (
-    <Card style={{ marginBottom: 16, borderColor: C.kangkong300 }}>
-      <H2>Add an app</H2>
-      <Muted>Any app, tool, macro or agent your team built or deployed outside the core product. Grove gives it an ID straight away.</Muted>
-      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12, margin: "14px 0" }}>
-        <div><Label>App name</Label><Input value={f.name} onChange={v => setF({ ...f, name: v })} placeholder="e.g. Allowance Generator" /></div>
-        <div><Label>Team</Label><Select value={f.team} onChange={v => setF({ ...f, team: v })} options={teams} /></div>
-        <div style={{ gridColumn: "1 / -1" }}><Label>What it does, in one line</Label><Input value={f.purpose} onChange={v => setF({ ...f, purpose: v })} /></div>
-      </div>
-      <div style={{ display: "flex", gap: 8 }}>
-        <Btn kind="primary" disabled={!f.name.trim()} onClick={() => { const id = ctx.actions.addApp({ ...f, owner: ctx.me.name }); onClose(); ctx.go("app", { appId: id, tab: "answers" }); }}>Add and answer the questions</Btn>
-        <Btn onClick={onClose}>Cancel</Btn>
-      </div>
-    </Card>
-  );
-}
-
 // ── Register ──────────────────────────────────────────────────────────────────
 export function Register({ ctx }) {
   const [q, setQ] = useState(""); const [prio, setPrio] = useState("All"); const [team, setTeam] = useState("All teams");
@@ -111,14 +91,14 @@ export function Register({ ctx }) {
     (!q || `${a.id} ${a.name} ${a.owner}`.toLowerCase().includes(q.toLowerCase())));
   return (
     <>
-      <H1 sub="Every team-built app at Sprout: one row per app. Anyone can look; owners keep their own rows current.">Register</H1>
+      <H1 sub="Every team-built app at Sprout: one row per app. Anyone can look; owners keep their own rows current." right={<Btn kind="primary" onClick={() => ctx.go("newapp")}>+ Register an app</Btn>}>Register</H1>
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
         <Input value={q} onChange={setQ} placeholder="Search by ID, app or owner" style={{ width: 260 }} />
         <Select value={team} onChange={setTeam} options={teams} style={{ width: 140 }} />
         {["All", ...PRIORITIES].map(p => <Chip key={p} label={p} active={prio === p} onClick={() => setPrio(p)} />)}
         <Muted style={{ marginLeft: "auto" }}>{plural(rows.length, "app")}</Muted>
       </div>
-      <Table head={["ID", "App", "Team", "Owner", "Priority", "Still in use?", "Review status", "Self-check"]} empty={rows.length ? null : "No apps match."}>
+      <Table head={["ID", "App", "Team", "Owner", "Priority", "Still in use?", "Status", "Review status"]} empty={rows.length ? null : "No apps match."}>
         {rows.map(a => (
           <Row key={a.id} onClick={() => ctx.go("app", { appId: a.id })}>
             <td style={td}><AppId id={a.id} /></td>
@@ -127,8 +107,8 @@ export function Register({ ctx }) {
             <td style={{ ...td, color: isUnconfirmed(a.owner) ? C.mango700 : C.mushroom900 }}>{a.owner}</td>
             <td style={td}><PriorityBadge p={a.priority} /></td>
             <td style={{ ...td, color: isUnconfirmed(a.inUse) ? C.mango700 : C.mushroom900 }}>{a.inUse}</td>
+            <td style={td}><AppStatus s={ctx.statusOf(a)} reason={ctx.canDetail(a)} /></td>
             <td style={td}><ReviewBadge s={a.review} /></td>
-            <td style={td}><SelfCheckCell status={ctx.selfCheckStatus(a)} sc={ctx.canDetail(a) ? ctx.scFor(a.id) : null} />{!ctx.canDetail(a) && ctx.scFor(a.id) && <Badge label="Received" tone="success" />}</td>
           </Row>
         ))}
       </Table>
@@ -154,10 +134,10 @@ export function AppPage({ ctx, nav }) {
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <AppId id={app.id} /><h1 style={{ fontFamily: FF, fontSize: 24, fontWeight: 700, margin: 0 }}>{app.name}</h1>
           </div>
-          <Muted style={{ display: "block", marginTop: 6 }}>{app.purpose} · {app.team} · Owner: {app.owner}{app.backup ? ` · Backup: ${app.backup}` : ""}</Muted>
+          <Muted style={{ display: "block", marginTop: 6 }}>{[app.purpose, app.team, `Owner: ${app.owner}`, app.backup && `Backup: ${app.backup}`].filter(Boolean).join(" · ")}</Muted>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-          <PriorityBadge p={app.priority} /><ReviewBadge s={app.review} />
+          <AppStatus s={ctx.statusOf(app)} /><PriorityBadge p={app.priority} /><ReviewBadge s={app.review} />
         </div>
       </div>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
@@ -211,7 +191,8 @@ function OverviewTab({ ctx, app, sc, setTab }) {
               <Label>What to do next</Label>
               <ol style={{ margin: "4px 0 0", paddingLeft: 20, fontSize: 13, lineHeight: 1.7 }}>{sc.nextSteps.map((s, i) => <li key={i}>{s}</li>)}</ol>
               <div style={{ marginTop: 14, fontSize: 12, color: C.mushroom600, background: C.mushroom50, borderRadius: DS.radius.md, padding: "8px 12px" }}>
-                This comes from the self-check report of {fmtDate(sc.runDate)}. It is a suggested result, not approval. SecOps decides; the DPO decides privacy items.
+                <b>What happens next: </b>{sc.urgent ? "SecOps has been alerted and will contact the owner today." : "SecOps will review this check and contact the owner about what to fix and by when."} Fix-by dates count once SecOps confirms them.
+                This is the self-check's suggested result ({fmtDate(sc.runDate)}), not approval. SecOps decides; the DPO decides privacy items.
               </div>
             </Card>
           )}
@@ -300,7 +281,7 @@ const Step = ({ n, title, children, done }) => (
 );
 
 function CheckTab({ ctx, app, sc, setTab }) {
-  const [msg, setMsg] = useState(null); const [over, setOver] = useState(false); const [copied, setCopied] = useState(false);
+  const [msg, setMsg] = useState(null); const [over, setOver] = useState(false); const [copied, setCopied] = useState(false); const [pending, setPending] = useState(null);
   const canUpload = ctx.manages(app) || ctx.isSecops;
   const sample = SAMPLES[app.id];
   const earlier = ctx.allSc(app.id).slice(0, -1);
@@ -308,7 +289,11 @@ function CheckTab({ ctx, app, sc, setTab }) {
   const take = (fileName, text, report) => {
     const res = report ? { ok: true, report } : validateUpload(fileName, text, app, ctx.checkFile.version);
     if (!res.ok) { ctx.actions.logRejected(app, fileName, res.error.split(". ")[0]); return setMsg({ tone: "danger", title: "Not accepted", text: res.error, file: fileName }); }
-    if (ctx.actions.upload(app, fileName, res.report)) setMsg({ tone: "success", title: "Report received", text: `${fileName} was read and the results are below.${res.warn ? " " + res.warn : ""} SecOps can see it now.`, file: fileName });
+    setMsg(null); setPending({ fileName, report: res.report, warn: res.warn });
+  };
+  const save = () => {
+    if (ctx.actions.upload(app, pending.fileName, pending.report)) setMsg({ tone: "success", title: "Self-check saved", text: `${pending.fileName} is saved and the results are below. SecOps can see it now and will contact you about what to fix and by when.` });
+    setPending(null);
   };
   const onFile = async (file) => file && take(file.name, await file.text());
 
@@ -333,7 +318,7 @@ function CheckTab({ ctx, app, sc, setTab }) {
               <label onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}
                 style={{ display: "block", textAlign: "center", padding: "14px 10px", border: `2px dashed ${over ? C.kangkong500 : C.mushroom300}`, background: over ? C.kangkong50 : C.white, borderRadius: DS.radius.md, cursor: "pointer" }}>
                 <input type="file" accept=".md" style={{ display: "none" }} onChange={e => { onFile(e.target.files[0]); e.target.value = ""; }} />
-                <b style={{ color: C.kangkong600 }}>Drag the report here</b> or click to choose<br />
+                <b style={{ color: C.kangkong600 }}>Drag the report here</b> or click to choose. You'll see what it changes before anything is saved.<br />
                 <Mono style={{ fontSize: 11, color: C.mushroom500 }}>SECURITY-CHECK_{app.id}_…md</Mono>
               </label>
             </Step>
@@ -344,6 +329,7 @@ function CheckTab({ ctx, app, sc, setTab }) {
             <Btn small kind="ghost" onClick={() => take("security check final.md", "", null)}>Try a badly named file</Btn>
             <Btn small kind="ghost" onClick={() => take(`SECURITY-CHECK_TC-034_BiologsUploader_${TODAY}.md`, "```json\n{\"app_id\":\"TC-034\"}\n```", null)}>Try another app's report</Btn>
           </div>
+          {pending && <UploadPreview ctx={ctx} app={app} pending={pending} onSave={save} onCancel={() => setPending(null)} />}
           {msg && <div style={{ marginTop: 12 }}><Banner tone={msg.tone} title={msg.title}>{msg.text}</Banner></div>}
         </Card>
       )}
@@ -404,6 +390,42 @@ export function PdMap({ pd }) {
   );
 }
 
+function ConfirmFixBy({ ctx, f }) {
+  const [d, setD] = useState(f.deadline || TODAY);
+  return (
+    <div style={{ display: "flex", gap: 8, alignItems: "flex-end", marginTop: 10 }}>
+      <div style={{ width: 170 }}><Label>{f.confirmed ? "Fix-by (confirmed)" : "Fix-by (SLA reference)"}</Label><Input type="date" value={d} onChange={setD} /></div>
+      <Btn small kind={f.confirmed ? "secondary" : "primary"} disabled={!d || (f.confirmed && d === f.deadline)} onClick={() => ctx.actions.confirmFixBy(f, d)}>{f.confirmed ? "Change date" : "Confirm fix-by"}</Btn>
+    </div>
+  );
+}
+
+// What an upload will change, shown before anything is saved (as in Grove Lite).
+function UploadPreview({ ctx, app, pending, onSave, onCancel }) {
+  const out = ingest(pending.report, pending.fileName, ctx.findings, ctx.me.name);
+  const before = ctx.fFor(app.id), after = out.findings.filter(f => f.appId === app.id);
+  const added = after.filter(f => !before.some(b => b.id === f.id));
+  const kept = after.filter(f => f.lastSeen === pending.fileName && before.some(b => b.id === f.id));
+  const gone = after.filter(f => f.status === "Not reproduced on re-run" && before.find(b => b.id === f.id)?.status !== "Not reproduced on re-run");
+  const List = ({ title, rows, tone }) => rows.length > 0 && (
+    <div style={{ marginTop: 10 }}><Label>{title}</Label>{rows.map(f => <div key={f.id} style={{ fontSize: 13, padding: "3px 0", display: "flex", gap: 8, alignItems: "center" }}><ResultBadge r={f.result} /><span style={{ color: tone }}>{f.title}</span></div>)}</div>
+  );
+  return (
+    <div style={{ marginTop: 12, border: `1px solid ${C.blueberry400}`, background: C.blueberry100, borderRadius: DS.radius.lg, padding: 16 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+        <div style={{ fontSize: 14, fontWeight: 700 }}>Nothing is saved yet. This is what the report will change:</div><VerdictBadge sc={out.sc} />
+      </div>
+      <div style={{ fontSize: 13, marginTop: 6 }}><Mono>{pending.fileName}</Mono> · run {fmtDate(out.sc.runDate)} by {out.sc.runBy}{before.length ? " · re-check" : " · first check for this app"}</div>
+      <div style={{ fontSize: 13, marginTop: 8 }}><b>{added.length}</b> new · <b>{kept.length}</b> still there · <b>{gone.length}</b> no longer reported (SecOps confirms those are fixed)</div>
+      <List title="New findings" rows={added} tone={C.mushroom900} />
+      <List title="Still there (keep their dates and notes)" rows={kept} tone={C.mushroom700} />
+      <List title="No longer reported" rows={gone} tone={C.mushroom500} />
+      {pending.warn && <div style={{ fontSize: 12, color: C.mango700, marginTop: 8 }}>{pending.warn}</div>}
+      <div style={{ display: "flex", gap: 8, marginTop: 14 }}><Btn kind="primary" onClick={onSave}>Save this self-check</Btn><Btn onClick={onCancel}>Cancel</Btn></div>
+    </div>
+  );
+}
+
 export function FindingCard({ ctx, f, showApp }) {
   const [note, setNote] = useState("");
   const app = ctx.appById(f.appId);
@@ -416,7 +438,7 @@ export function FindingCard({ ctx, f, showApp }) {
         <div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
             {showApp && <span onClick={() => ctx.go("app", { appId: app.id, tab: "findings" })} style={{ cursor: "pointer" }}><AppId id={app.id} /></span>}
-            <ResultBadge r={f.result} />{f.dpo && <Badge label="DPO" tone="info" />}<Mono style={{ color: C.mushroom500 }}>{f.check} · {CHECK_NAMES[f.check]}</Mono>
+            <Mono>{fnum(f)}</Mono><ResultBadge r={f.result} />{f.dpo && <Badge label="DPO" tone="info" />}<Mono style={{ color: C.mushroom500 }}>{f.check} · {CHECK_NAMES[f.check]}</Mono>
           </div>
           <div style={{ fontSize: 15, fontWeight: 600 }}>{f.title}</div>
         </div>
@@ -437,6 +459,7 @@ export function FindingCard({ ctx, f, showApp }) {
             {f.dpo && <div style={{ width: 180 }}><Label>DPO decision</Label>
               {ctx.isDpo ? <Select value={f.dpoDecision} options={DPO_DECISIONS} onChange={v => ctx.actions.setDpoDecision(f, v)} /> : <Badge label={f.dpoDecision} tone={f.dpoDecision === "Cleared" ? "success" : f.dpoDecision === "Pending" ? "neutral" : "pending"} />}</div>}
           </div>
+          {isOpen(f) && (ctx.isSecops ? <ConfirmFixBy ctx={ctx} f={f} /> : !f.confirmed && <Muted style={{ fontSize: 12, display: "block", marginTop: 10 }}>SecOps will agree the fix and its date with the owner. The date shown is the reference from the SLA.</Muted>)}
           {f.notes.length > 0 && <div style={{ marginTop: 10 }}>{f.notes.map((n, i) => <div key={i} style={{ fontSize: 12, color: C.mushroom700, padding: "2px 0" }}><b>{fmtDate(n.date)} · {n.by}:</b> {n.text}</div>)}</div>}
           {can && <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             <Input value={note} onChange={setNote} placeholder="Add a status note" onEnter={() => note.trim() && ctx.actions.addNote(f, note.trim()) && setNote("")} />

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { DS, C, FF } from "./tokens.js";
-import { PRIORITIES, REVIEW_STATUSES, DPO_DECISIONS, CHECK_NAMES, TODAY, fmtDate, addDays, needsSelfCheck, isOpen, isOverdue } from "./mock.js";
-import { Badge, Card, H1, H2, Label, Muted, Mono, Select, Chip, Banner, Table, Row, td, Stat, AppId, PriorityBadge, ReviewBadge, VerdictBadge, ResultBadge, ImpactText, StatusBadge, Deadline, DL } from "./ui.jsx";
+import { PRIORITIES, DPO_DECISIONS, CHECK_NAMES, TODAY, fmtDate, addDays, isOpen, isOverdue, fnum } from "./mock.js";
+import { Badge, Card, H1, H2, Muted, Mono, Select, Chip, Banner, Table, Row, td, Stat, AppId, PriorityBadge, ReviewBadge, VerdictBadge, ResultBadge, ImpactText, StatusBadge, Deadline, DL } from "./ui.jsx";
 import { PdMap } from "./OwnerViews.jsx";
 
 const RANK = { exclude: 1, secops_review: 2, approve_with_fix_by: 3, no_issues: 4 };
@@ -76,9 +76,10 @@ export function FindingsView({ ctx }) {
       <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
         {Object.keys(tests).map(k => <Chip key={k} label={`${k} · ${all.filter(tests[k]).length}`} active={filter === k} onClick={() => setFilter(k)} />)}
       </div>
-      <Table head={["ID", "Finding", "Check", "Result", "Impact", "Fix by", "Status", "Sprout rule"]} empty={rows.length ? null : "No findings match."}>
+      <Table head={["ID", "App", "Finding", "Check", "Result", "Impact", "Fix by", "Status", "Sprout rule"]} empty={rows.length ? null : "No findings match."}>
         {rows.map(f => (
           <Row key={f.id} onClick={() => ctx.go("app", { appId: f.appId, tab: "findings" })}>
+            <td style={{ ...td, whiteSpace: "nowrap" }}><Mono>{fnum(f)}</Mono></td>
             <td style={td}><AppId id={f.appId} /></td>
             <td style={{ ...td, fontWeight: 600, maxWidth: 320 }}>{f.title}</td>
             <td style={td} title={CHECK_NAMES[f.check]}><Mono>{f.check}</Mono></td>
@@ -139,68 +140,6 @@ export function DpoView({ ctx }) {
             <PdMap pd={sc.pd} />
           </Card>
         ))}
-      </div>
-    </>
-  );
-}
-
-// ── Summary ───────────────────────────────────────────────────────────────────
-export function Summary({ ctx: full }) {
-  // Team leads see their own team only (PRD §5).
-  const ctx = full.isLead ? { ...full, apps: full.apps.filter(a => a.team === full.me.team), findings: full.findings.filter(f => full.appById(f.appId).team === full.me.team) } : full;
-  const need = ctx.apps.filter(needsSelfCheck);
-  const got = need.filter(a => ctx.scFor(a.id));
-  const teams = [...new Set(ctx.apps.map(a => a.team))];
-  const statuses = REVIEW_STATUSES;
-  const cell = (p, s) => ctx.apps.filter(a => a.priority === p && a.review === s).length;
-  const openF = ctx.findings.filter(isOpen);
-  return (
-    <>
-      <H1 sub={ctx.isLead ? `Where the revalidation stands today for ${ctx.me.team}.` : "Where the revalidation stands today."}>Summary</H1>
-      <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
-        <Stat label="Apps in the register" value={ctx.apps.length} />
-        <Stat label="Self-checks received" value={`${got.length} of ${need.length}`} sub="Critical and High, in use" />
-        <Stat label="Approved" value={ctx.apps.filter(a => a.review.startsWith("Approved")).length} tone="success" />
-        <Stat label="Excluded" value={ctx.apps.filter(a => a.review.startsWith("Excluded")).length} tone="danger" />
-        <Stat label="Open findings" value={openF.length} sub={`${ctx.findings.filter(isOverdue).length} overdue`} />
-      </div>
-      <H2>Apps by priority and review status</H2>
-      <Table head={["Priority", ...statuses, "Total"]}>
-        {PRIORITIES.map(p => (
-          <Row key={p}><td style={td}><PriorityBadge p={p} /></td>
-            {statuses.map(s => <td key={s} style={{ ...td, fontWeight: cell(p, s) ? 600 : 400, color: cell(p, s) ? C.mushroom900 : C.mushroom300 }}>{cell(p, s)}</td>)}
-            <td style={{ ...td, fontWeight: 700 }}>{ctx.apps.filter(a => a.priority === p).length}</td></Row>
-        ))}
-      </Table>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 28, alignItems: "start" }}>
-        <div>
-          <H2>Self-checks received, by team</H2>
-          <Card>
-            {teams.map(t => {
-              const n = need.filter(a => a.team === t), g = n.filter(a => ctx.scFor(a.id));
-              return (
-                <div key={t} style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 0" }}>
-                  <span style={{ width: 48, fontSize: 13, fontWeight: 600 }}>{t}</span>
-                  <div style={{ flex: 1, height: 10, background: C.mushroom100, borderRadius: DS.radius.full, overflow: "hidden" }}>
-                    <div style={{ width: `${n.length ? (g.length / n.length) * 100 : 0}%`, height: "100%", background: C.kangkong500, borderRadius: DS.radius.full }} />
-                  </div>
-                  <span style={{ width: 70, fontSize: 13, color: C.mushroom700, textAlign: "right" }}>{n.length ? `${g.length} of ${n.length}` : "none due"}</span>
-                </div>
-              );
-            })}
-          </Card>
-        </div>
-        <div>
-          <H2>Open findings, by result</H2>
-          <Table head={["Result", "Open", "Overdue", "For the DPO"]}>
-            {["blocker", "cant_tell", "fix_by"].map(r => {
-              const fs = openF.filter(f => f.result === r);
-              return <Row key={r}><td style={td}><ResultBadge r={r} /></td><td style={{ ...td, fontWeight: 600 }}>{fs.length}</td><td style={{ ...td, color: fs.some(isOverdue) ? C.tomato600 : C.mushroom400, fontWeight: 600 }}>{fs.filter(isOverdue).length}</td><td style={td}>{fs.filter(f => f.dpo).length}</td></Row>;
-            })}
-          </Table>
-          <Label> </Label>
-          <Muted style={{ fontSize: 12 }}>As of {fmtDate(TODAY)}.</Muted>
-        </div>
       </div>
     </>
   );

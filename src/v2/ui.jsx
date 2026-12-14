@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { DS, C, FF, MONO } from "./tokens.js";
-import { fmtDate, isOverdue, isOpen, TODAY, daysBetween } from "./mock.js";
+import { fmtDate, isOverdue, isOpen, TODAY, daysBetween, STATUS } from "./mock.js";
 
 const TONES = {
   neutral: [C.mushroom100, C.mushroom700], success: [C.kangkong100, C.kangkong700], danger: [C.tomato100, C.tomato600],
@@ -165,12 +165,21 @@ export const StatusBadge = ({ s }) => <Badge label={s} tone={{ "Open": "neutral"
 export function Deadline({ f }) {
   if (!f.deadline) return <Muted style={{ fontSize: 12 }}>No deadline</Muted>;
   if (!isOpen(f)) return <Muted style={{ fontSize: 12 }}>{fmtDate(f.deadline)}</Muted>;
+  if (!f.confirmed) return <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 2 }}><Badge label="Awaiting SecOps" tone="danger" /><Muted style={{ fontSize: 11 }}>ref. {fmtDate(f.deadline)}</Muted></span>;
   const d = daysBetween(TODAY, f.deadline);
   const over = isOverdue(f);
   return <span style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, color: over || d <= 0 ? C.tomato600 : d <= 7 ? C.carrot500 : C.mushroom800, whiteSpace: "nowrap" }}>
     {f.impact === "critical" && !over ? "Immediately" : fmtDate(f.deadline)}{over ? ` · ${-d} days overdue` : d > 0 ? ` · ${d} days` : ""}
   </span>;
 }
+export const AppStatus = ({ s, reason }) => (
+  <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
+    <span style={{ fontFamily: FF, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: C.mushroom900, background: C.mushroom100, borderRadius: DS.radius.full, padding: "2px 10px", whiteSpace: "nowrap" }}>
+      <span style={{ width: 7, height: 7, borderRadius: DS.radius.full, background: STATUS[s.key].color }} />{STATUS[s.key].label}
+    </span>
+    {reason && s.reason && <Muted style={{ fontSize: 11 }}>{s.reason}</Muted>}
+  </span>
+);
 export const DL = ({ items }) => (
   <div style={{ display: "grid", gridTemplateColumns: "170px 1fr", rowGap: 8, columnGap: 12 }}>
     {items.filter(Boolean).map(([k, v], i) => <React.Fragment key={i}><Muted>{k}</Muted><div style={{ fontFamily: FF, fontSize: 13, color: C.mushroom900, lineHeight: 1.5 }}>{v}</div></React.Fragment>)}

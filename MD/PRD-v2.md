@@ -4,8 +4,9 @@
 **Owner:** Belle Asis · Sprout Product Team
 **Status:** Draft for review — nothing built yet
 **Branch:** `reimagine/grove-v2` (local only, not pushed)
-**Drafted:** 2026-12-14
-**Source material:** *Sprout App Security Self-Check* v1.3 (Technology Operations / SecOps), and the *Team-built app register* Google Sheet (tabs: Start here, Register, Summary, Security checks, Findings, Ingest log)
+**Drafted:** 2026-12-14 · **Revised:** 2026-12-14 (aligned to Grove Lite, see §1.1)
+**Source material:** *Sprout App Security Self-Check* v1.3 (Technology Operations / SecOps); the *Team-built app register* Google Sheet (tabs: Start here, Register, Summary, Security checks, Findings, Ingest log); and **Grove Lite**, the Apps Script web app that now runs the register
+**Prototype:** `src/v2/`, served at `?v=2` on made-up data
 
 > This replaces the product model in [PRD.md](PRD.md). That file still describes
 > what is live on `master` and stays as reference until v2 ships.
@@ -23,8 +24,8 @@ and stricter process for the same population of apps:
 3. **SecOps** decides whether the app goes on the **approved list**. The **DPO** decides privacy items.
 4. Apps found vulnerable are **excluded until fixed**, with fix deadlines set by impact.
 
-Today that process runs on a Google Sheet, a Drive folder and a script that ingests
-uploaded reports. It works, but:
+The process started on a Google Sheet, a Drive folder and a script that ingests
+uploaded reports (Grove Lite, §1.1, now sits in front of it). The sheet's pains:
 
 | Pain today | Effect |
 |---|---|
@@ -38,6 +39,35 @@ uploaded reports. It works, but:
 **Grove v2 becomes the register.** One place where an owner keeps their app's row
 current, hands in the self-check, sees and works their findings, and where SecOps
 and the DPO review, decide and publish the approved list.
+
+### 1.1 Grove Lite, and how v2 relates to it
+
+Since the sheet, Technology Operations has put an Apps Script web app, **Grove Lite**,
+in front of the register. It copies the old register on a schedule and gives staff
+three screens (Dashboard, Apps, Findings), an app page, a guided upload and a
+"Register an app" form. It already fixes several of the pains above, and it is the
+process people are using today.
+
+**v2 adopts Grove Lite's working model rather than inventing a different one.**
+Reviewed 2026-12-14 as a signed-in staff user (screens only, not its script code):
+
+| Grove Lite does this | v2 |
+|---|---|
+| One plain status per app: Act now · Needs an answer · Check passed · Not checked, with a short reason | **Adopted** (§3.1) |
+| A finding's fix-by date is a *reference* from the SLA until SecOps confirms it ("Awaiting SecOps") | **Adopted** (§3.3) |
+| After an upload the owner is told SecOps will contact them; nothing to do until then | **Adopted** (§4.2, §4.4) |
+| Upload shows what it will change before anything is saved | **Adopted** (§4.2) |
+| "Security posture" dashboard: % checked, passed, days to the approved list, status bar, attend-to-now list, not-checked by team or owner | **Adopted** (§5) |
+| Register-wide finding numbers (`F-0163`), first found, last seen in a check | **Adopted** (§3.3) |
+| "In plain words" is hidden while an app's data may be reachable without sign-in | **Adopted** (§4.3) |
+| Register an app: one form; ID and priority set automatically | **Adopted** (§4.1) |
+| Every signed-in staff member can see every app's findings | **Not adopted, open question** (§13 #4): v2 restricts finding detail |
+| Three tabs, one role label ("Staff") | **Extended**: v2 adds Team lead, DPO and Admin views (§2, §5) |
+
+What v2 adds beyond Grove Lite: its own database with row-level permissions
+instead of a copied sheet, per-role views and decisions (SecOps, DPO, team lead,
+admin), a recorded approval trail, URGENT clocks and notifications, cycles, and
+the published approved list.
 
 ### What Grove v2 is not
 
@@ -90,12 +120,28 @@ the v1 `profiles` flags are not touched.
 | **Priority** | SecOps (Grove suggests) | Critical · High · Standard · Retire / confirm |
 | **Link check** | SecOps / self-check | Not checked · Login required · Exposed · Not reachable |
 | **Review status** | SecOps | Not started · In review · Approved · Approved + fix-by · Excluded (fixes required) · Retired |
-| **Fix-by date** | Grove (earliest open finding deadline); SecOps can override | Date |
+| **Fix-by date** | Grove (earliest SecOps-confirmed fix-by date among open findings) | Date; blank while every finding is awaiting SecOps |
 | **SecOps notes** | SecOps | What SecOps wants confirmed for this app. Fed into the self-check as "Agent notes" |
+| **Status** | Grove (derived, never edited) | Act now · Needs an answer · Check passed · Not checked · No check needed, with a short reason (below) |
 | **Self-check** | Grove | Not required · Not received · Missing (past due) · latest suggested verdict + date + URGENT flag |
 
 "Not confirmed" and "Not stated" are valid *imported* values but not selectable.
 An app holding one counts as **incomplete** and Grove asks the owner to replace it.
+
+**Status** is the one thing most people read. It comes from the latest self-check
+and the findings still open, and is recomputed whenever either changes:
+
+| Status | When | Reason shown |
+|---|---|---|
+| **Act now** | Data is reachable without sign-in, or any Blocker is open | "Data reachable without sign-in" · "2 blockers open" |
+| **Needs an answer** | No Blockers, but a Can't tell finding is open | "1 to confirm" |
+| **Check passed** | A self-check is in and nothing above applies | "Nothing open" · "2 to fix by a date" |
+| **Not checked** | Critical or High, in use, no self-check uploaded | "No self-check uploaded" |
+| **No check needed** | Standard, Retire / confirm, or not in use | — |
+
+Status is a plain reading of the self-check. **Review status** stays the separate,
+official SecOps decision. The reason is shown only to people who can see that
+app's findings (§6).
 
 **Priority** (SecOps decides; Grove pre-fills a suggestion from the owner's answers):
 
@@ -126,7 +172,8 @@ title, what, evidence, Sprout rule, fix, `dpo` flag (rule starts with `[DPO]`).
 
 Grove adds:
 
-- **Deadline** from the Sprout SLA, counted in working days (Mon–Fri) from the check date. SecOps can change it.
+- **Finding number**, register-wide and never reused: `F-0163`. Also **first found** and **last seen in a check**.
+- **Fix-by date.** On upload Grove works out a *reference* date from the Sprout SLA, counted in working days (Mon–Fri) from the check date, and shows the finding as **Awaiting SecOps**. It becomes a real deadline, and can go overdue, only when **SecOps confirms it** (keeping the reference date or choosing another). SecOps agrees the fix and its date with the owner.
 
   | Impact | Fix within |
   |---|---|
@@ -166,11 +213,12 @@ and decision, per app. Replaces the sheet's Ingest log and gives the DPO the
 
 ### 4.1 Owner: keep my row current
 
-1. Sign in. **My apps** lists every app where I'm owner or backup, with what's needed from me on each.
+1. Sign in. **My apps** lists every app where I'm owner or backup, with its status and what's needed from me on each.
 2. Open an app → a short form, one question per register field, with the same choices as §3.1 and a one-line hint under each. No spreadsheet.
 3. Anything imported as "Not confirmed" / "Not stated" is highlighted until answered.
 4. "Not mine" asks who it belongs to and notifies the team lead. "No, retire it" sets Review status to Retired after SecOps confirms.
-5. Missing an app? **Add an app** → the same form; Grove assigns the ID at once.
+5. Missing an app? **Register an app** → one form (about 3 minutes). Grove assigns the ID at once and suggests the priority; owner email is pre-filled with the signed-in user's.
+6. An app with no owner email: the first person to upload a self-check becomes its owner once SecOps confirms.
 
 ### 4.2 Owner: run and hand in the self-check
 
@@ -179,9 +227,9 @@ three-step panel:
 
 1. **Get the check.** Download the current check file (`sprout-app-security-check.md`, version shown) and copy a ready-made prompt that already contains the App ID and the app's register answers, so Claude doesn't need to open the register or ask for the row.
 2. **Run it in Claude.** Plain instructions: Claude desktop app → Code tab → open the app's folder → attach the file → paste the prompt. Sprout Claude account only. About 30–45 minutes. Nothing in the app gets changed.
-3. **Upload the report.** Drag the `SECURITY-CHECK_…md` file from Downloads onto the panel.
+3. **Upload the report.** Drag the `SECURITY-CHECK_…md` file (up to 1.5 MB) from Downloads onto the panel.
 
-On upload Grove validates immediately and tells the owner what happened:
+Grove validates the file immediately and tells the owner what happened:
 
 | Check | If it fails |
 |---|---|
@@ -192,27 +240,39 @@ On upload Grove validates immediately and tells the owner what happened:
 | `claude_account` is `sprout_confirmed` | Reject (check rule 10) |
 | Findings in the JSON match the counts | Accept, flag for SecOps |
 
-Accepted → within seconds the app page shows the suggested verdict, check results,
-findings with deadlines, and "What you need to do next" in the report's own plain
-words. The page states clearly: **this is a self-check, not approval.**
+A valid file is **not saved yet.** Grove first shows what it will change: the
+suggested verdict, whether it is a first check or a re-check, and three lists —
+new findings, findings still there, and findings no longer reported. The owner
+clicks **Save this self-check** or cancels.
 
-Re-run: upload the new report. Findings from the previous report that no longer
+Saved → the app page shows the new status, the suggested verdict, check results,
+findings marked *Awaiting SecOps*, and "In plain words" from the report. Under
+**What happens next** it says: *SecOps will review this check and contact you about
+what to fix and by when. You don't need to do anything else until then.* The page
+states clearly that this is a self-check, not approval.
+
+Re-check: upload the new report. Findings from the previous report that no longer
 appear become *Not reproduced on re-run* for SecOps to confirm; ones that persist
-keep their original deadline and notes.
+keep their number, date and notes.
 
 ### 4.3 URGENT exposure
 
 When an ingested report has `urgent_exposure: true` (data reachable right now
 without login):
 
+- The app's status becomes **Act now · Data reachable without sign-in**.
 - The app page, My apps and the SecOps queue show a red URGENT banner with a **48-hour** countdown to "behind sign-in or offline".
+- "In plain words" and finding detail for that app are hidden from everyone except its owner, backup, team lead, SecOps and the DPO while the data may still be reachable.
+- The owner's "What happens next" reads: *SecOps has been alerted and will contact the owner today.*
 - SecOps is notified immediately (email and Google Chat) with the app ID and a link into Grove. **The report itself is never emailed.**
 - If the exposed data is personal data: the DPO is notified the same way, and the app page shows the facts the DPO needs (kinds of data, about how many people, since when, whether access logs exist) plus a **72-hour** NPC notification clock that starts when the report was ingested.
 - The owner sees the two contacts and "contact SecOps today" as step 1.
 
 ### 4.4 Owner: work my findings
 
-Findings sit on the app page and roll up into **My apps**, soonest deadline first.
+Findings sit on the app page and roll up into **My apps**. Until SecOps confirms a
+fix-by date a finding shows **Awaiting SecOps** and asks nothing of the owner. Once
+confirmed it appears under "Needed from you", soonest date first.
 For each, the owner can set status (Open → Fixing → Fixed – awaiting SecOps) and add
 a status note. Everything else on a finding is read-only to the owner. A leaked-key
 finding always shows the two-step fix order: rotate first, then remove.
@@ -227,10 +287,11 @@ what the app shows" mismatches (with one click to accept the found value into th
 register), the "Verify first" list, can't-tell items with the exact missing fact,
 answers to SecOps notes, all findings, and the personal data map.
 
-SecOps then records a **decision**: Approved · Approved + fix-by · Excluded (fixes
-required) · In review, with a reason. They can also: change priority, change a
-deadline, mark a finding Verified or Risk accepted, set Link check, add SecOps
-notes for the next run.
+SecOps then, per finding, **confirms the fix-by date** (the SLA reference or
+another), and records a **decision** for the app: Approved · Approved + fix-by ·
+Excluded (fixes required) · In review, with a reason. They can also: change
+priority, change a confirmed date, mark a finding Verified or Risk accepted, set
+Link check, add SecOps notes for the next run.
 
 ### 4.6 DPO: privacy items
 
@@ -254,16 +315,17 @@ built.
 
 | Nav | Who sees it | What it shows |
 |---|---|---|
-| **My apps** (home) | Everyone | My apps as cards: status chip, what's needed from me, next deadline. Cycle banner with the due date |
-| **Register** | Everyone | Every app in a filterable table: team, priority, owner, still in use, review status, self-check. Search. Add an app |
+| **My apps** (home) | Everyone | My apps as cards: status, review status, what's needed from me, next confirmed date. Cycle banner with the due date |
+| **My team's apps** | Team leads | The same for every app in the lead's team, with each owner named and a banner for apps that need an owner |
+| **Dashboard** | Everyone | *Security posture of team-built apps* (Critical and High, in use): % with a self-check in, how many passed, days to the approved list; a four-colour status bar that filters a list of apps; Not checked yet by team or by owner; a by-team table; findings counts. Reasons and findings counts cover only the apps whose findings the viewer can see. Export |
+| **Register** | Everyone | Every app in a filterable table: team, owner, priority, still in use, status, review status. Search. Register an app. Export |
 | **App page** | Everyone (detail by role, §6) | Tabs: Overview · Register answers · Self-check · Findings · History |
 | **Approved list** | Everyone | §4.7 |
 | **Review queue** | SecOps, Admin | §4.5 |
-| **Findings** | SecOps, DPO; team leads for their team | All findings: filter by app, result, impact, status, overdue, `[DPO]` |
+| **Findings** | SecOps, DPO; team leads for their team | All findings by number: filter by team, app, owner, severity, result, status, SecOps review (awaiting / confirmed), overdue, `[DPO]`. Export |
 | **DPO** | DPO, SecOps | §4.6 |
-| **Summary** | SecOps, Admin, team leads (own team) | Counts by priority × review status, self-checks received vs missing, overdue findings, by team. Replaces the sheet's Summary tab |
 | **Guide** | Everyone | What a team-built app is, what priority means, how to run the self-check, what the results mean, the SLA table |
-| **Admin** | Admin, SecOps | Roles, teams, cycles, current check file and version, import, upload log (failed and accepted) |
+| **Admin** | Admin; SecOps for cycles and the check file | Tabs: Roles · Teams (code, lead, next ID) · Cycles · Check file and version · Import · Upload log (accepted and rejected, with the reason) |
 
 Routing stays URL-driven (`?view=`, `?app=CSM-07`) so SecOps can paste links.
 
@@ -279,7 +341,8 @@ Routing stays URL-driven (`?view=`, `?app=CSM-07`) so SecOps can paste links.
 | Upload a self-check report | ❌ | ✅ own | ✅ | ✅ | ❌ | ❌ |
 | See report file, findings detail, personal data map | ❌ | ✅ own | ✅ | ✅ | ✅ | ❌ |
 | Set a finding's status and notes | ❌ | ✅ own | ✅ | ✅ | ❌ | ❌ |
-| Set priority, link check, review status, deadlines, SecOps notes | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Confirm or change a finding's fix-by date | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Set priority, link check, review status, SecOps notes | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | Mark a finding Verified / Risk accepted | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | Record a DPO decision | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Manage roles, teams, cycles, check file | ❌ | ❌ | ❌ | cycles, check file | ❌ | ✅ |
@@ -287,7 +350,7 @@ Routing stays URL-driven (`?view=`, `?app=CSM-07`) so SecOps can paste links.
 
 Rules:
 
-- **Reports and finding detail are restricted.** They describe weak spots in an app. People outside the app's owner, backup, team lead, SecOps and DPO see only the app's review status and whether a self-check was received.
+- **Reports and finding detail are restricted.** They describe weak spots in an app. People outside the app's owner, backup, team lead, SecOps and DPO see only the app's status (without the reason), its review status and whether a self-check was received. Grove Lite is more open than this today (§13 #4).
 - **Nothing is deleted.** Apps are retired, not removed. Reports and findings are kept as the audit trail. Admin is deliberately *not* given access to finding detail.
 - **Every permission is enforced in RLS**, not only in the UI, and checked at the start of every mutation.
 - **Findings are created only by the ingest step** (server-side). No client can insert or rewrite a finding's result, impact, evidence or rule.
@@ -304,7 +367,9 @@ Chat only where time matters.
 | URGENT report ingested | SecOps; DPO if personal data | Email + Chat, immediately |
 | Report ingested (not urgent) | SecOps queue | In-app |
 | Review decision recorded | Owner, backup | Email + in-app |
-| Finding 5 working days from deadline; overdue | Owner, backup; SecOps on overdue | Email + in-app |
+| SecOps confirms fix-by dates | Owner, backup | Email + in-app |
+| Finding 5 working days from its confirmed date; overdue | Owner, backup; SecOps on overdue | Email + in-app |
+| Finding awaiting SecOps confirmation for more than 3 working days | SecOps | In-app |
 | Finding set to Fixed – awaiting SecOps | SecOps | In-app |
 | Cycle due date in 3 days and self-check not received | Owner | Email |
 | "Not mine" answered | Team lead | In-app |
@@ -345,7 +410,7 @@ collision. `profiles` is shared and unchanged.
 | `reg_apps` | §3.1 fields, owner/backup references, `legacy_project_id` (optional pointer to a v1 `projects` row, reference only) |
 | `reg_cycles` | Name, update-by, review-from, review-to, publish date |
 | `reg_self_checks` | App, cycle, file path, check version, run date, run by, mode, suggested verdict, counts, urgent flag, per-check results (jsonb), personal data map (jsonb), mismatches (jsonb), can't-tell (jsonb), plain summary, next steps, ingest status |
-| `reg_findings` | App, first-seen self-check, last-seen self-check, report finding id, check, title, result, impact, rule, `dpo`, what, evidence, fix, deadline, status, DPO decision |
+| `reg_findings` | Finding number, app, first-seen self-check, last-seen self-check, report finding id, check, title, result, impact, rule, `dpo`, evidence, fix, reference fix-by date, confirmed fix-by date, confirmed by, status, DPO decision |
 | `reg_finding_notes` | Finding, author, date, text, status change |
 | `reg_reviews` | App, self-check, decided by, date, status, reason |
 | `reg_activity` | App, actor, event, detail (jsonb), time |
@@ -356,15 +421,17 @@ through signed URLs gated by the same per-app rule.
 
 Ingest: a server-side function (Vercel `api/` with the service-role key, or a
 Supabase edge function) validates the file, writes `reg_self_checks`, upserts
-`reg_findings`, computes deadlines and fires URGENT notifications. The browser
-never writes these tables directly.
+`reg_findings`, computes reference fix-by dates and fires URGENT notifications. The
+browser never writes these tables directly. The preview in §4.2 is the same
+function run without saving. App status (§3.1) is derived in a view, not stored.
 
 Matching findings across re-runs: by `check` + `rule` + normalised title. Report
 `F`-numbers are not stable between runs. When no match is found SecOps can link
 two findings by hand.
 
-Seeding: a one-time **import from the register sheet** (CSV export of the Register,
-Security checks and Findings tabs). v1 `projects` rows are not migrated.
+Seeding: a one-time **import from Grove Lite's data** (its register, self-checks and
+findings, with finding numbers kept), or from the original sheet's CSV export if
+that is easier. v1 `projects` rows are not migrated.
 
 ---
 
@@ -379,10 +446,10 @@ Security checks and Findings tabs). v1 `projects` rows are not migrated.
 
 | Phase | Delivers | Done when |
 |---|---|---|
-| **0 — Prototype** | Clickable prototype on mock data: My apps, Register, App page (all tabs), upload flow, Review queue, DPO view, Approved list | Product owner and SecOps have walked through it and agreed the model |
+| **0 — Prototype** | Clickable prototype on mock data, all five roles: My apps, Dashboard, Register, App page, upload with preview, Review queue, Findings, DPO view, Admin, Approved list, Guide. **Built** in `src/v2/` | Product owner and SecOps have walked through it and agreed the model |
 | **1 — Register** | `reg_` tables + RLS, roles, sheet import, My apps, Register, app form, Add an app, Approved list | Owners can keep rows current in Grove instead of the sheet |
-| **2 — Self-check** | Check download + prefilled prompt, upload, server-side ingest, findings with deadlines, owner status updates, upload log | A real v1.3 report uploads and renders correctly; a bad one is rejected with a clear reason |
-| **3 — Review** | Review queue, decisions, verify / accept risk, DPO view and decisions, URGENT handling, Summary | SecOps can run a whole revalidation cycle without the sheet |
+| **2 — Self-check** | Check download + prefilled prompt, upload, preview before saving, server-side ingest, findings with reference fix-by dates, app status, owner status updates, upload log | A real v1.3 report uploads and renders correctly; a bad one is rejected with a clear reason |
+| **3 — Review** | Review queue, confirm fix-by, decisions, verify / accept risk, DPO view and decisions, URGENT handling, Dashboard | SecOps can run a whole revalidation cycle without the sheet or Grove Lite |
 | **4 — Cut-over** | Notifications, cycles, Guide, Grove's own self-check, v1 retired to read-only | Grove is on its own approved list |
 
 ---
@@ -398,7 +465,7 @@ Security checks and Findings tabs). v1 `projects` rows are not migrated.
 | Garden directory (find what others built) | **Becomes** the Approved list and Register |
 | Tier classification + security fields | **Replaced** by register answers + Priority |
 | Release review gate | **Replaced** by self-check + SecOps review status |
-| Admin audit / classification nudges | **Replaced** by Summary + cycle reminders |
+| Admin audit / classification nudges | **Replaced** by Dashboard + cycle reminders |
 | Seeds (wishlist), upvotes, claiming | **Retired** |
 | Five stages, board, drag-and-drop, Rooting approval | **Retired** |
 | Tool Shed (Jira board), DevOps requests | **Retired** |
@@ -414,6 +481,7 @@ Security checks and Findings tabs). v1 `projects` rows are not migrated.
 - Zero reports handed in outside Grove after cut-over.
 - Time from report upload to owner seeing results: seconds (today: about an hour).
 - Time from URGENT report to SecOps being notified: under a minute.
+- No finding waits more than 3 working days for SecOps to confirm its fix-by date.
 - No overdue Blocker without a SecOps note.
 - Every app has an owner and a "Still in use?" answer that isn't "Not stated".
 
@@ -426,13 +494,15 @@ the DPO before Phase 1.
 
 | # | Question | Assumed here |
 |---|---|---|
-| 1 | The current cycle (14 Dec – 8 Jan) is already running on the sheet. Does Grove take over mid-cycle, or from the next cycle? | Sheet finishes this cycle; Grove imports its end state and runs the next one |
-| 2 | Will SecOps accept Grove as the **only** place reports are uploaded (the check says "upload it only there", meaning the Drive folder)? | Yes, with check v1.4 pointing to Grove instead of Drive and the sheet |
+| 1 | The current cycle (14 Dec – 8 Jan) is already running on Grove Lite. Does v2 take over mid-cycle, or from the next cycle? | Grove Lite finishes this cycle; v2 imports its end state and runs the next one |
+| 2 | Does v2 **replace** Grove Lite, or do they run side by side? Who owns Grove Lite, and do they agree? | v2 replaces it after this cycle; check v1.4 points owners to v2 instead of Grove Lite and the Drive folder |
 | 3 | Who holds the SecOps, DPO and team-lead roles by name? | To be supplied; Admin stays the current `ADMIN_EMAILS` |
-| 4 | Should team leads see findings for their team's apps? | Yes |
+| 4 | **Who can see findings?** Grove Lite shows every app's findings to all signed-in staff. v2 restricts them to the owner, backup, team lead, SecOps and DPO. Which is intended? | Restricted, because findings describe weak spots; SecOps to confirm |
 | 5 | Should everyone see the full register, or only the approved list? | Full register rows, no finding detail |
 | 6 | Is there still a need for an idea backlog (Seeds) anywhere? | No — retired |
 | 7 | Do new apps need anything before first use, or is being added to the register and passing the next check enough? | Add to register; Critical/High run the check before go-live |
 | 8 | Keep the garden vocabulary (Gardener, Groundskeeper)? | Keep the name **Grove**; use the register's plain words everywhere else |
 | 9 | Is `sprcoleen` a Sprout-owned GitHub organization, and is hosting on the Sprout Vercel team? | Needs confirming — the check's C6 would flag either as Fix-by |
 | 10 | PH public holidays in working-day deadlines? | No — Monday–Friday only, as the check states |
+| 11 | Should team leads see findings for their team's apps? | Yes |
+| 12 | Layout: Grove Lite's top bar with three tabs, or v2's sidebar with per-role screens? | Sidebar, because v2 has more roles and screens; same wording and statuses as Grove Lite |
