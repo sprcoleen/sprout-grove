@@ -1,16 +1,19 @@
 import React, { useMemo, useState } from "react";
 import { DS, C, FF } from "./tokens.js";
-import { PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate } from "./mock.js";
+import { PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfCheck, isOpen, OWNER_STATUSES, fmtDate, IMPORT_ROWS } from "./mock.js";
+import { AdminView } from "./AdminViews.jsx";
 import { Badge } from "./ui.jsx";
 import { MyApps, Register, AppPage, ApprovedList, Guide } from "./OwnerViews.jsx";
 import { ReviewQueue, FindingsView, DpoView, Summary } from "./ReviewViews.jsx";
 
 const NAV = {
   owner:  [["myapps", "My apps"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
-  secops: [["queue", "Review queue"], ["register", "Register"], ["findings", "Findings"], ["dpo", "DPO"], ["summary", "Summary"], ["approved", "Approved list"], ["guide", "Guide"]],
+  lead:   [["myapps", "My team's apps"], ["findings", "Findings"], ["summary", "Summary"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
+  secops: [["queue", "Review queue"], ["register", "Register"], ["findings", "Findings"], ["dpo", "DPO"], ["summary", "Summary"], ["approved", "Approved list"], ["admin", "Admin"], ["guide", "Guide"]],
   dpo:    [["dpo", "DPO"], ["findings", "Findings"], ["register", "Register"], ["approved", "Approved list"], ["guide", "Guide"]],
+  admin:  [["admin", "Admin"], ["register", "Register"], ["summary", "Summary"], ["approved", "Approved list"], ["guide", "Guide"]],
 };
-const ROLE_LABEL = { owner: "App owner", secops: "SecOps", dpo: "DPO" };
+const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", dpo: "DPO", admin: "Admin" };
 
 export default function GroveV2() {
   const [state, setState] = useState(initialState);
@@ -21,10 +24,12 @@ export default function GroveV2() {
 
   const ctx = useMemo(() => {
     const { apps, findings, selfChecks } = state;
-    const isSecops = role === "secops", isDpo = role === "dpo";
+    const isSecops = role === "secops", isDpo = role === "dpo", isLead = role === "lead", isAdmin = role === "admin";
     const isMine = (a) => a.owner === me.name || a.backup === me.name;
-    const canDetail = (a) => isSecops || isDpo || isMine(a);
-    const canEdit = (a) => isSecops || isMine(a);
+    // "manages" = owner, backup, or the lead of the app's team (PRD §6).
+    const manages = (a) => isMine(a) || (isLead && a.team === me.team);
+    const canDetail = (a) => isSecops || isDpo || manages(a);   // Admin is deliberately left out
+    const canEdit = (a) => isSecops || isAdmin || manages(a);
     const allSc = (id) => selfChecks.filter(s => s.appId === id);
     const scFor = (id) => allSc(id).slice(-1)[0] || null;
     const fFor = (id) => findings.filter(f => f.appId === id);
@@ -51,22 +56,31 @@ export default function GroveV2() {
         return id;
       },
       upload(a, fileName, report) {
-        if (!(isMine(a) || isSecops)) return deny("upload a report for this app");
+        if (!(manages(a) || isSecops)) return deny("upload a report for this app");
         setState(s => {
           const out = ingest(report, fileName, s.findings, me.name);
-          return log({ ...s, findings: out.findings, selfChecks: [...s.selfChecks.filter(x => x.id !== out.sc.id), out.sc] }, a.id, `Uploaded ${fileName}`);
+          return log({ ...s, findings: out.findings, selfChecks: [...s.selfChecks.filter(x => x.id !== out.sc.id), out.sc],
+            uploads: [...s.uploads, { date: TODAY, by: me.name, appId: a.id, file: fileName, ok: true, reason: "" }] }, a.id, `Uploaded ${fileName}`);
         });
         return true;
       },
+      logRejected(a, fileName, reason) { setState(s => ({ ...s, uploads: [...s.uploads, { date: TODAY, by: me.name, appId: a.id, file: fileName, ok: false, reason }] })); },
+      // Admin screen (PRD §5): roles, teams and import are Admin-only; cycles and the check file are Admin or SecOps.
+      addRole(r) { if (!isAdmin) return deny("manage roles"); setState(s => ({ ...s, roles: [...s.roles, r] })); say(`${r.name} is now ${r.role}${r.team ? " for " + r.team : ""}.`); return true; },
+      removeRole(r) { if (!isAdmin) return deny("manage roles"); setState(s => ({ ...s, roles: s.roles.filter(x => x !== r) })); return true; },
+      addTeam(t) { if (!isAdmin) return deny("manage teams"); if (state.teams.some(x => x.code === t.code)) { say(`${t.code} is already a team.`, "danger"); return false; } setState(s => ({ ...s, teams: [...s.teams, t] })); say(`Team ${t.code} added.`); return true; },
+      addCycle(c) { if (!(isAdmin || isSecops)) return deny("manage cycles"); setState(s => ({ ...s, cycles: [...s.cycles, c] })); say(`${c.name} added.`); return true; },
+      setCheckVersion(version) { if (!(isAdmin || isSecops)) return deny("change the check file"); setState(s => ({ ...s, checkFile: { ...s.checkFile, version, updatedOn: TODAY, by: me.name } })); say(`Check file is now version ${version}. Owners download this one from today.`); return true; },
+      importSample() { if (!isAdmin) return deny("import apps"); setState(s => ({ ...s, imported: true, apps: [...s.apps, ...IMPORT_ROWS.filter(r => !s.apps.some(a => a.id === r.id))], teams: s.teams })); return true; },
       setFindingStatus(f, status) {
         const a = appById(f.appId);
-        const ok = isSecops || (isMine(a) && OWNER_STATUSES.includes(status));
+        const ok = isSecops || (manages(a) && OWNER_STATUSES.includes(status));
         if (!ok) return deny("set that status");
         setState(s => log({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, status, notes: [...x.notes, { by: me.name, date: TODAY, text: `Status → ${status}` }] } : x) }, f.appId, `${f.fid} set to ${status}`));
         return true;
       },
       addNote(f, text) {
-        if (!canEdit(appById(f.appId))) return deny("add a note here");
+        if (!(canEdit(appById(f.appId)) && canDetail(appById(f.appId)))) return deny("add a note here");
         setState(s => ({ ...s, findings: s.findings.map(x => x.id === f.id ? { ...x, notes: [...x.notes, { by: me.name, date: TODAY, text }] } : x) }));
         return true;
       },
@@ -82,16 +96,16 @@ export default function GroveV2() {
         return true;
       },
     };
-    return { ...state, role, me, isSecops, isDpo, isMine, canDetail, canEdit, allSc, scFor, fFor, selfCheckStatus, actions, say, appById,
+    return { ...state, role, me, home: NAV[role][0][0], isSecops, isDpo, isLead, isAdmin, isMine, manages, canDetail, canEdit, allSc, scFor, fFor, selfCheckStatus, actions, say, appById,
       go: (view, extra = {}) => { setNav({ view, ...extra }); window.scrollTo(0, 0); } };
   }, [state, role, me]);
 
   const switchRole = (r) => { setRole(r); setNav({ view: NAV[r][0][0] }); };
   const queueCount = state.apps.filter(a => ctx.scFor(a.id) && ["Not started", "In review"].includes(a.review)).length;
-  const myOpen = state.findings.filter(f => isOpen(f) && ctx.isMine(ctx.appById(f.appId))).length;
+  const myOpen = state.findings.filter(f => isOpen(f) && ctx.manages(ctx.appById(f.appId))).length;
   const counts = { queue: queueCount, myapps: myOpen || null, dpo: state.findings.filter(f => f.dpo && f.dpoDecision === "Pending").length };
 
-  const View = { myapps: MyApps, register: Register, app: AppPage, approved: ApprovedList, guide: Guide, queue: ReviewQueue, findings: FindingsView, dpo: DpoView, summary: Summary }[nav.view] || MyApps;
+  const View = { myapps: MyApps, register: Register, app: AppPage, approved: ApprovedList, guide: Guide, admin: AdminView, queue: ReviewQueue, findings: FindingsView, dpo: DpoView, summary: Summary }[nav.view] || MyApps;
 
   return (
     <div style={{ fontFamily: FF, display: "flex", minHeight: "100vh", background: C.mushroom50, color: C.mushroom900 }}>
@@ -118,10 +132,10 @@ export default function GroveV2() {
         </nav>
         <div style={{ padding: 14, borderTop: `1px solid ${C.mushroom200}` }}>
           <div style={{ fontSize: 11, fontWeight: 600, color: C.mushroom500, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>Prototype · view as</div>
-          <div style={{ display: "flex", background: C.mushroom100, borderRadius: DS.radius.md, padding: 2 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 2, background: C.mushroom100, borderRadius: DS.radius.md, padding: 2 }}>
             {Object.keys(NAV).map(r => (
-              <button key={r} onClick={() => switchRole(r)} style={{ fontFamily: FF, flex: 1, fontSize: 12, fontWeight: 600, padding: "6px 4px", border: "none", borderRadius: DS.radius.sm, cursor: "pointer",
-                background: role === r ? C.white : "transparent", color: role === r ? C.kangkong600 : C.mushroom500, boxShadow: role === r ? DS.shadow.sm : "none" }}>{ROLE_LABEL[r].replace("App owner", "Owner")}</button>
+              <button key={r} onClick={() => switchRole(r)} style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, padding: "6px 2px", whiteSpace: "nowrap", border: "none", borderRadius: DS.radius.sm, cursor: "pointer",
+                background: role === r ? C.white : "transparent", color: role === r ? C.kangkong600 : C.mushroom500, boxShadow: role === r ? DS.shadow.sm : "none" }}>{ROLE_LABEL[r]}</button>
             ))}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>

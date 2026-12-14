@@ -68,12 +68,13 @@ export function ReviewQueue({ ctx }) {
 export function FindingsView({ ctx }) {
   const [filter, setFilter] = useState(ctx.isDpo ? "For the DPO" : "Open");
   const tests = { "Open": isOpen, "Overdue": isOverdue, "Blockers": f => f.result === "blocker", "Can't tell": f => f.result === "cant_tell", "For the DPO": f => f.dpo, "Closed": f => !isOpen(f) && f.result !== "note", "Notes": f => f.result === "note", "All": () => true };
-  const rows = ctx.findings.filter(tests[filter]).sort((a, b) => (a.deadline || "9999").localeCompare(b.deadline || "9999"));
+  const all = ctx.findings.filter(f => ctx.canDetail(ctx.appById(f.appId)));
+  const rows = all.filter(tests[filter]).sort((a, b) => (a.deadline || "9999").localeCompare(b.deadline || "9999"));
   return (
     <>
-      <H1 sub="Every finding from every self-check. Click one to open it on its app.">Findings</H1>
+      <H1 sub={ctx.isLead ? `Findings on ${ctx.me.team} apps. Click one to open it on its app.` : "Every finding from every self-check. Click one to open it on its app."}>Findings</H1>
       <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-        {Object.keys(tests).map(k => <Chip key={k} label={`${k} · ${ctx.findings.filter(tests[k]).length}`} active={filter === k} onClick={() => setFilter(k)} />)}
+        {Object.keys(tests).map(k => <Chip key={k} label={`${k} · ${all.filter(tests[k]).length}`} active={filter === k} onClick={() => setFilter(k)} />)}
       </div>
       <Table head={["ID", "Finding", "Check", "Result", "Impact", "Fix by", "Status", "Sprout rule"]} empty={rows.length ? null : "No findings match."}>
         {rows.map(f => (
@@ -144,7 +145,9 @@ export function DpoView({ ctx }) {
 }
 
 // ── Summary ───────────────────────────────────────────────────────────────────
-export function Summary({ ctx }) {
+export function Summary({ ctx: full }) {
+  // Team leads see their own team only (PRD §5).
+  const ctx = full.isLead ? { ...full, apps: full.apps.filter(a => a.team === full.me.team), findings: full.findings.filter(f => full.appById(f.appId).team === full.me.team) } : full;
   const need = ctx.apps.filter(needsSelfCheck);
   const got = need.filter(a => ctx.scFor(a.id));
   const teams = [...new Set(ctx.apps.map(a => a.team))];
@@ -153,7 +156,7 @@ export function Summary({ ctx }) {
   const openF = ctx.findings.filter(isOpen);
   return (
     <>
-      <H1 sub="Where the revalidation stands today.">Summary</H1>
+      <H1 sub={ctx.isLead ? `Where the revalidation stands today for ${ctx.me.team}.` : "Where the revalidation stands today."}>Summary</H1>
       <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
         <Stat label="Apps in the register" value={ctx.apps.length} />
         <Stat label="Self-checks received" value={`${got.length} of ${need.length}`} sub="Critical and High, in use" />

@@ -75,8 +75,8 @@ export function Select({ value, onChange, options, warn, disabled, style }) {
     </select>
   );
 }
-export function Input({ value, onChange, placeholder, disabled, style, onEnter }) {
-  return <input value={value || ""} disabled={disabled} placeholder={placeholder} onChange={e => onChange(e.target.value)}
+export function Input({ value, onChange, placeholder, disabled, style, onEnter, type = "text" }) {
+  return <input type={type} value={value || ""} disabled={disabled} placeholder={placeholder} onChange={e => onChange(e.target.value)}
     onKeyDown={e => e.key === "Enter" && onEnter && onEnter()} style={{ ...inputStyle(false), ...style }} />;
 }
 

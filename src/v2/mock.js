@@ -9,6 +9,8 @@ export const PEOPLE = {
   owner:  { name: "Ana Reyes",  team: "CSM", title: "App owner · CSM" },
   secops: { name: "Marco Tan",  team: "TECH", title: "SecOps" },
   dpo:    { name: "Lia Cruz",   team: "LEGAL", title: "Data Protection Officer" },
+  lead:   { name: "Grace Lim",  team: "CSM", title: "Team lead · CSM" },
+  admin:  { name: "Sam Rivera", team: "PRD", title: "Admin · Product team" },
 };
 
 // ── Register choices (PRD §3.1) ───────────────────────────────────────────────
@@ -63,7 +65,7 @@ const findingKey = (f) => [f.check, f.rule, f.title].join("|").toLowerCase().rep
 export const FILE_RE = /^SECURITY-CHECK_([A-Z]+-\d+)_([A-Za-z0-9]{1,30})_(\d{4}-\d{2}-\d{2})(_v\d+)?\.md$/;
 
 // Validate an uploaded report (PRD §4.2). Returns { ok, error?, warn?, report? }.
-export function validateUpload(fileName, text, app) {
+export function validateUpload(fileName, text, app, currentVersion = CHECK_VERSION) {
   const m = FILE_RE.exec(fileName);
   if (!m) return { ok: false, error: `The file name doesn't match the pattern. Expected something like SECURITY-CHECK_${app.id}_${app.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 30)}_${TODAY}.md` };
   const blocks = [...text.matchAll(/```json\s*([\s\S]*?)```/g)];
@@ -75,7 +77,7 @@ export function validateUpload(fileName, text, app) {
   if (report.claude_account !== "sprout_confirmed") return { ok: false, error: "The report doesn't confirm it was run on Sprout's Claude workspace. Sign in with your Sprout account and run the check again." };
   if (!report.suggested_verdict || !Array.isArray(report.findings)) return { ok: false, error: "The report is missing its verdict or findings list." };
   let warn = null;
-  if (report.check_version !== CHECK_VERSION) warn = `This report used check version ${report.check_version}; the current one is ${CHECK_VERSION}. SecOps may ask you to run it again.`;
+  if (report.check_version !== currentVersion) warn = `This report used check version ${report.check_version}; the current one is ${currentVersion}. SecOps may ask you to run it again.`;
   const c = report.counts || {};
   const n = (r) => report.findings.filter(f => f.result === r).length;
   if (c.blocker !== n("blocker") || c.fix_by !== n("fix_by") || c.cant_tell !== n("cant_tell")) warn = (warn ? warn + " " : "") + "The counts in the report don't match its findings list. Flagged for SecOps.";
@@ -129,6 +131,10 @@ export const APPS = [
   app("CSM-11", "Attendance File Merger", "CSM", "Ana Reyes", "", "Standard", "Not started", "Not checked", {
     purpose: "Merges two attendance exports into one sheet, in the browser.",
     inUse: "Not stated", usedBy: "Internal", runs: "File on a computer", link: "", backend: "No backend", data: "Employee data (payroll, bank, IDs, tax, health)", ai: "No", connects: "" }),
+  app("CSM-14", "Allowance Sheet Builder", "CSM", "Joel Santos", "", "High", "Not started", "Not checked", {
+    purpose: "Builds the monthly allowance upload sheet from a client's list.",
+    inUse: "Not mine", usedBy: "Clients", runs: "Vercel, Sprout team", link: "", backend: "Backend, sign-in not confirmed",
+    data: "Employee data (payroll, bank, IDs, tax, health)", ai: "No", connects: "", secopsNotes: "Owner says it isn't theirs. Team lead to name the owner." }),
   app("MPS-04", "Timesheet Flow", "MPS", "Paolo Lim", "Rica Dizon", "Critical", "Excluded (fixes required)", "Exposed", {
     purpose: "Collects client employee overtime and attendance disputes for payroll.",
     inUse: "Yes, live", usedBy: "Internal", runs: "Vercel, personal account", link: "https://timesheet-flow.example.app", backend: "Backend, Sprout Google sign-in",
@@ -278,5 +284,32 @@ export function initialState() {
     ...REPORTS.map(r => ({ appId: r.report.app_id, by: r.by, date: r.on, text: `Uploaded ${r.file}` })),
     ...reviews.map(r => ({ appId: r.appId, by: r.by, date: r.date, text: `Review status set to ${r.status}` })),
   ];
-  return { apps: APPS, findings, selfChecks, reviews, activity };
+  const roles = [
+    { name: "Marco Tan", email: "marco.tan@sprout.ph", role: "SecOps", team: "" },
+    { name: "Iris Go", email: "iris.go@sprout.ph", role: "SecOps", team: "" },
+    { name: "Lia Cruz", email: "lia.cruz@sprout.ph", role: "DPO", team: "" },
+    { name: "Grace Lim", email: "grace.lim@sprout.ph", role: "Team lead", team: "CSM" },
+    { name: "Rica Dizon", email: "rica.dizon@sprout.ph", role: "Team lead", team: "MPS" },
+    { name: "Bea Ramos", email: "bea.ramos@sprout.ph", role: "Team lead", team: "TC" },
+    { name: "Sam Rivera", email: "sam.rivera@sprout.ph", role: "Admin", team: "" },
+  ];
+  const teams = [
+    { code: "CSM", name: "Customer Success" }, { code: "MPS", name: "Managed Payroll Services" }, { code: "TC", name: "Technical Consulting" },
+    { code: "TECH", name: "Technology" }, { code: "FIN", name: "Finance" }, { code: "HR", name: "People" },
+  ];
+  const cycles = [CYCLE, { name: "Jun 2027 revalidation", updateBy: "2027-06-11", reviewFrom: "2027-06-14", reviewTo: "2027-07-09", publish: "2027-07-09" }];
+  const checkFile = { version: CHECK_VERSION, file: "sprout-app-security-check.md", updatedOn: "2026-11-30", by: "Marco Tan" };
+  const uploads = [
+    ...REPORTS.map(r => ({ date: r.on, by: r.by, appId: r.report.app_id, file: r.file, ok: true, reason: "" })),
+    { date: "2026-12-10", by: "Paolo Lim", appId: "MPS-06", file: "ops hub security check.md", ok: false, reason: "File name doesn't match the pattern" },
+    { date: "2026-12-11", by: "Miko Cruz", appId: "TC-034", file: "SECURITY-CHECK_TC-034_BiologsUploader_2026-12-11.md", ok: false, reason: "The “Data for SecOps” block is broken" },
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  return { apps: APPS, findings, selfChecks, reviews, activity, roles, teams, cycles, checkFile, uploads, imported: false };
 }
+
+// Rows the Admin "import" demo adds, shaped like a register sheet export.
+export const IMPORT_ROWS = [
+  app("HR-03", "Onboarding Checklist Bot", "HR", "Not stated", "", "High", "Not started", "Not checked", { purpose: "Imported from the register sheet.", inUse: "Not stated", usedBy: "Internal", runs: "Other", link: "", backend: "Backend, sign-in not confirmed", data: "Employee data (payroll, bank, IDs, tax, health)", ai: "Yes, account not confirmed", connects: "" }),
+  app("FIN-06", "Expense Receipt Reader", "FIN", "Noel Sy", "", "Critical", "Not started", "Not checked", { purpose: "Imported from the register sheet.", inUse: "Yes, live", usedBy: "Internal", runs: "Vercel, personal account", link: "", backend: "Backend, no login", data: "Business data (clients, finance, sales)", ai: "Yes, personal account", connects: "NetSuite" }),
+  app("TC-041", "Leave Converter Macro", "TC", "Miko Cruz", "", "Standard", "Not started", "Not checked", { purpose: "Imported from the register sheet.", inUse: "Yes, live", usedBy: "Clients", runs: "File on a computer", link: "", backend: "No backend", data: "Employee data (payroll, bank, IDs, tax, health)", ai: "No", connects: "" }),
+];

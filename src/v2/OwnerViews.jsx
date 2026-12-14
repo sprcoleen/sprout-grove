@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { DS, C, FF, MONO } from "./tokens.js";
-import { FIELDS, PRIORITIES, REVIEW_STATUSES, LINK_CHECKS, OWNER_STATUSES, SECOPS_STATUSES, DPO_DECISIONS, CHECK_NAMES, CHECK_VERSION, CYCLE, SLA_LABEL, SAMPLES, TODAY,
+import { FIELDS, PRIORITIES, REVIEW_STATUSES, LINK_CHECKS, OWNER_STATUSES, SECOPS_STATUSES, DPO_DECISIONS, CHECK_NAMES, CYCLE, SLA_LABEL, SAMPLES, TODAY,
   fmtDate, addDays, isUnconfirmed, needsSelfCheck, incompleteFields, isOpen, validateUpload } from "./mock.js";
 import { Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Chip, Tabs, Banner, Table, Row, td, AppId, PriorityBadge, ReviewBadge, VerdictBadge, SelfCheckCell,
   ResultBadge, ImpactText, StatusBadge, Deadline, DL } from "./ui.jsx";
@@ -27,10 +27,18 @@ export function todos(ctx, app) {
 // ── My apps ───────────────────────────────────────────────────────────────────
 export function MyApps({ ctx }) {
   const [adding, setAdding] = useState(false);
-  const mine = ctx.apps.filter(ctx.isMine);
+  const mine = ctx.apps.filter(ctx.manages);
+  const lead = ctx.isLead;
+  const orphans = mine.filter(a => isUnconfirmed(a.owner) || a.inUse === "Not mine");
   return (
     <>
-      <H1 sub="Apps where you're the owner or the backup, and what each one needs from you." right={<Btn kind="primary" onClick={() => setAdding(true)}>Add an app</Btn>}>My apps</H1>
+      <H1 sub={lead ? `Every app in ${ctx.me.team}. As team lead you can open, edit and upload for any of them, and change who owns each one.` : "Apps where you're the owner or the backup, and what each one needs from you."}
+        right={<Btn kind="primary" onClick={() => setAdding(true)}>Add an app</Btn>}>{lead ? "My team's apps" : "My apps"}</H1>
+      {lead && orphans.length > 0 && (
+        <Banner tone="danger" title={`${plural(orphans.length, "app")} in your team ${orphans.length === 1 ? "needs" : "need"} an owner`}>
+          {orphans.map(a => <div key={a.id}><b>{a.id} {a.name}</b>: {a.inUse === "Not mine" ? `${a.owner} says it isn't theirs.` : "no owner stated."} <span onClick={() => ctx.go("app", { appId: a.id, tab: "answers" })} style={{ color: C.kangkong600, fontWeight: 600, cursor: "pointer" }}>Name the owner →</span></div>)}
+        </Banner>
+      )}
       <Banner tone="pending" title={`Revalidation is under way: ${fmtDate(CYCLE.reviewFrom)} to ${fmtDate(CYCLE.reviewTo)}`}>
         Register answers and self-check reports were due {fmtDate(CYCLE.updateBy)}. On {fmtDate(CYCLE.publish)}, apps that pass become the approved list; apps found vulnerable are excluded until fixed.
       </Banner>
@@ -45,7 +53,7 @@ export function MyApps({ ctx }) {
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <AppId id={app.id} /><span style={{ fontSize: 16, fontWeight: 600 }}>{app.name}</span><PriorityBadge p={app.priority} />
                   </div>
-                  <Muted style={{ display: "block", marginTop: 4 }}>{app.purpose}</Muted>
+                  <Muted style={{ display: "block", marginTop: 4 }}>{app.purpose}{lead ? ` · Owner: ${app.owner}` : ""}</Muted>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
                   <ReviewBadge s={app.review} />
@@ -53,9 +61,9 @@ export function MyApps({ ctx }) {
                 </div>
               </div>
               <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.mushroom100}` }}>
-                {list.length === 0 ? <Muted style={{ color: C.kangkong600, fontWeight: 500 }}>Nothing needed from you right now.</Muted> : (
+                {list.length === 0 ? <Muted style={{ color: C.kangkong600, fontWeight: 500 }}>Nothing needed right now.</Muted> : (
                   <>
-                    <Label>Needed from you</Label>
+                    <Label>{ctx.isMine(app) ? "Needed from you" : `Needed from ${isUnconfirmed(app.owner) ? "the owner" : app.owner}`}</Label>
                     {list.map((t, i) => (
                       <div key={i} onClick={e => { e.stopPropagation(); ctx.go("app", { appId: app.id, tab: t.tab }); }} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", fontSize: 13, cursor: "pointer" }}>
                         <span style={{ width: 8, height: 8, borderRadius: DS.radius.full, flexShrink: 0, background: t.tone === "danger" ? C.tomato500 : t.tone === "pending" ? C.mango500 : C.mushroom400 }} />
@@ -76,8 +84,8 @@ export function MyApps({ ctx }) {
 }
 
 function AddApp({ ctx, onClose }) {
-  const teams = [...new Set(ctx.apps.map(a => a.team))];
-  const [f, setF] = useState({ name: "", team: ctx.me.team, purpose: "" });
+  const teams = ctx.teams.map(t => t.code);
+  const [f, setF] = useState({ name: "", team: teams.includes(ctx.me.team) ? ctx.me.team : teams[0], purpose: "" });
   return (
     <Card style={{ marginBottom: 16, borderColor: C.kangkong300 }}>
       <H2>Add an app</H2>
@@ -140,7 +148,7 @@ export function AppPage({ ctx, nav }) {
     ...(detail ? [{ id: "check", label: "Self-check" }, { id: "findings", label: "Findings", count: fs.filter(isOpen).length || null }, { id: "history", label: "History" }] : [])];
   return (
     <>
-      <button onClick={() => ctx.go(ctx.isSecops ? "queue" : ctx.isDpo ? "dpo" : "myapps")} style={{ fontFamily: FF, background: "none", border: "none", color: C.kangkong600, fontSize: 13, fontWeight: 600, cursor: "pointer", padding: 0, marginBottom: 10 }}>← Back</button>
+      <button onClick={() => ctx.go(ctx.home)} style={{ fontFamily: FF, background: "none", border: "none", color: C.kangkong600, fontSize: 13, fontWeight: 600, cursor: "pointer", padding: 0, marginBottom: 10 }}>← Back</button>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 16 }}>
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -184,9 +192,9 @@ function OverviewTab({ ctx, app, sc, setTab }) {
       )}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 16, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {ctx.isMine(app) && (
+          {ctx.manages(app) && (
             <Card>
-              <H2>Needed from you</H2>
+              <H2>{ctx.isMine(app) ? "Needed from you" : "Needed from the owner"}</H2>
               {list.length === 0 ? <Muted style={{ color: C.kangkong600 }}>Nothing right now.</Muted> : list.map((t, i) => (
                 <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: i ? `1px solid ${C.mushroom100}` : "none" }}>
                   <span style={{ width: 8, height: 8, borderRadius: DS.radius.full, background: t.tone === "danger" ? C.tomato500 : t.tone === "pending" ? C.mango500 : C.mushroom400 }} />
@@ -211,7 +219,7 @@ function OverviewTab({ ctx, app, sc, setTab }) {
             <Card><H2>No self-check yet</H2><Muted>{app.priority} apps need a security and privacy self-check. It takes about 30–45 minutes and changes nothing in the app.</Muted>
               <div style={{ marginTop: 12 }}><Btn kind="primary" onClick={() => setTab("check")}>Start the self-check</Btn></div></Card>
           )}
-          {!detail && <Card><H2>Security detail is restricted</H2><Muted>The self-check report and findings for this app are visible to its owner and backup, SecOps and the DPO only. You can see whether a report was received and the app's review status.</Muted></Card>}
+          {!detail && <Card><H2>Security detail is restricted</H2><Muted>The self-check report and findings for this app are visible to its owner and backup, their team lead, SecOps and the DPO only{ctx.isAdmin ? " — not to Admins" : ""}. You can see whether a report was received and the app's review status.</Muted></Card>}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <Card>
@@ -253,7 +261,8 @@ function AnswersTab({ ctx, app }) {
     <>
       {inc.length > 0 && can && <Banner tone="pending" title={`${plural(inc.length, "answer")} still to confirm`}>The highlighted answers came from the lists we collected and say “not confirmed” or “not stated”. Replace each with the real answer. “I don't know” is fine: ask your team lead or SecOps.</Banner>}
       {short && <Banner tone="info">This is a <b>{app.priority}</b> app. Only <b>Owner</b> and <b>Still in use?</b> are needed; the rest is optional.</Banner>}
-      {!can && <Banner tone="info">Only the owner, the backup and SecOps can change these answers.</Banner>}
+      {!can && <Banner tone="info">Only the owner, the backup, their team lead and SecOps can change these answers.</Banner>}
+      {can && ctx.isLead && !ctx.isMine(app) && <Banner tone="info">You're editing this as <b>team lead for {app.team}</b>. To hand the app to someone else, change <b>Owner</b> below.</Banner>}
       <Card>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px 24px" }}>
           <div><Label>Owner</Label><Input value={app.owner} disabled={!can} onChange={set("owner", "Owner")} />
@@ -292,13 +301,13 @@ const Step = ({ n, title, children, done }) => (
 
 function CheckTab({ ctx, app, sc, setTab }) {
   const [msg, setMsg] = useState(null); const [over, setOver] = useState(false); const [copied, setCopied] = useState(false);
-  const canUpload = ctx.isMine(app) || ctx.isSecops;
+  const canUpload = ctx.manages(app) || ctx.isSecops;
   const sample = SAMPLES[app.id];
   const earlier = ctx.allSc(app.id).slice(0, -1);
   const prompt = `Run the Sprout App Security Self-Check in the attached file on this app.\nApp ID: ${app.id}\nRegister row: App = ${app.name} · Priority = ${app.priority} · Team = ${app.team} · Owner = ${app.owner} · Still in use? = ${app.inUse} · Used by = ${app.usedBy} · Where it runs = ${app.runs} · Link = ${app.link || "none"} · Backend and sign-in = ${app.backend} · Data it touches = ${app.data} · Sends data to AI? = ${app.ai} · Connects to = ${app.connects || "none"}\nAgent notes: ${app.secopsNotes || "none"}`;
   const take = (fileName, text, report) => {
-    const res = report ? { ok: true, report } : validateUpload(fileName, text, app);
-    if (!res.ok) return setMsg({ tone: "danger", title: "Not accepted", text: res.error, file: fileName });
+    const res = report ? { ok: true, report } : validateUpload(fileName, text, app, ctx.checkFile.version);
+    if (!res.ok) { ctx.actions.logRejected(app, fileName, res.error.split(". ")[0]); return setMsg({ tone: "danger", title: "Not accepted", text: res.error, file: fileName }); }
     if (ctx.actions.upload(app, fileName, res.report)) setMsg({ tone: "success", title: "Report received", text: `${fileName} was read and the results are below.${res.warn ? " " + res.warn : ""} SecOps can see it now.`, file: fileName });
   };
   const onFile = async (file) => file && take(file.name, await file.text());
@@ -313,7 +322,7 @@ function CheckTab({ ctx, app, sc, setTab }) {
             <Step n={1} title="Get the check" done={!!sc}>
               Download the check file and copy the prompt. The prompt already has this app's ID and register answers.
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                <Btn small onClick={() => ctx.say(`In the real app this downloads sprout-app-security-check.md (version ${CHECK_VERSION}).`)}>Download check v{CHECK_VERSION}</Btn>
+                <Btn small onClick={() => ctx.say(`In the real app this downloads ${ctx.checkFile.file} (version ${ctx.checkFile.version}).`)}>Download check v{ctx.checkFile.version}</Btn>
                 <Btn small onClick={() => { navigator.clipboard?.writeText(prompt); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? "Copied" : "Copy prompt"}</Btn>
               </div>
             </Step>
