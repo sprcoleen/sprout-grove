@@ -48,30 +48,69 @@ function NavItem({ label, count, active, onClick }) {
     </button>
   );
 }
+// The pill switcher in the header. Used twice: by the prototype to change
+// persona, and in live mode by an Admin to look through another role.
+function RoleSwitch({ label, options, value, onPick }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <span style={{ fontSize: 11, fontWeight: 600, color: C.kangkong200, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" }}>{label}</span>
+      <div style={{ display: "flex", gap: 2, background: "rgba(255,255,255,0.14)", borderRadius: DS.radius.md, padding: 2 }}>
+        {options.map(([k, l]) => (
+          <button key={k} onClick={() => onPick(k)} aria-pressed={value === k}
+            style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, padding: "5px 10px", whiteSpace: "nowrap", border: "none", borderRadius: DS.radius.sm, cursor: "pointer", transition: "all 0.15s",
+              background: value === k ? C.white : "transparent", color: value === k ? C.kangkong700 : "rgba(255,255,255,0.8)", boxShadow: value === k ? DS.shadow.sm : "none" }}>{l}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // What a person can do comes from the roles the Users list gives them, not from the "view as" button.
 // A person with several roles gets every menu item those roles have. A disabled person gets nothing.
 // In live mode the person is whoever signed in, matched by email; in the prototype it is the "view as" persona.
-function access(state, r, live) {
+// "View as" in live mode. A preview, never a grant:
+//  · only a real Admin is offered it (they can already read everything);
+//  · every action is refused while it is on, so it cannot be a route to a
+//    change the Users list would not allow;
+//  · it shows nothing new — the client only holds what the signed-in person's
+//    own RLS returned, so previewing cannot reveal another person's data.
+// The Users list and the database policies stay the only things that decide
+// what anyone may actually do.
+const PREVIEW_AS = { owner: [], lead: ["Team lead"], secops: ["SecOps"], admin: ["Admin"] };
+
+function access(state, r, live, previewAs) {
   const person = live ? live.me : PEOPLE[r];
   const row = state.roles.find(x => live ? x.email === person.email : x.name === person.name);
   const blocked = !!row?.disabled;
-  const held = blocked || !row ? [] : row.roles;
-  const teams = held.includes("Team lead") ? row.teams : [];
+  const real = blocked || !row ? [] : row.roles;
+  // While previewing, the menu and the page affordances follow the role being
+  // looked at. `real` is kept beside it: that is what decides who is offered
+  // the switcher at all, and it is never widened by it.
+  const held = previewAs ? (PREVIEW_AS[previewAs] || []) : real;
+  const teams = held.includes("Team lead") ? (row?.teams || []) : [];
   const keys = held.map(x => ROLE_KEY[x]);
-  const order = [...(keys.includes(r) ? [r] : []), ...["secops", "lead", "admin"].filter(k => k !== r && keys.includes(k))];
+  const pick = previewAs || r;
+  const order = [...(keys.includes(pick) ? [pick] : []), ...["secops", "lead", "admin"].filter(k => k !== pick && keys.includes(k))];
   const seen = new Set();
   const nav = blocked ? [] : [...(order.length ? order : ["owner"]).flatMap(k => NAV[k]), ...(live ? [NAV.owner[0]] : [])].filter(([id]) => !seen.has(id) && seen.add(id));
   const title = blocked ? "Disabled" : held.length ? held.map(x => x === "Team lead" ? `Team lead · ${teams.join(", ") || "no team"}` : x).join(" · ") : live ? "Sprout staff" : `App owner · ${person.team}`;
-  return { person, blocked, held, teams, nav, title };
+  return { person, blocked, held, real, teams, nav, title };
 }
 
 export default function GroveV2({ live = null }) {
   const [state, setState] = useState(() => live ? live.state : initialState());
   const [role, setRole] = useState("owner");
+  // Live only: which role an Admin is looking through. null means themselves.
+  const [viewAs, setViewAs] = useState(null);
   const [nav, setNav] = useState(() => ({ view: live ? access(live.state, "owner", live).nav[0]?.[0] || "myapps" : "myapps" }));
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
-  const acc = access(state, role, live);
+  // Who this person really is, asked before any preview is applied. If the
+  // Users list stops calling them an Admin, canPreview goes false and the
+  // preview drops away on the next render rather than persisting in state.
+  const canPreview = !!live && access(state, role, live, null).real.includes("Admin");
+  const previewing = canPreview && !!viewAs;
+  const acc = access(state, role, live, previewing ? viewAs : null);
   const me = useMemo(() => ({ ...acc.person, teams: acc.teams, title: acc.title }), [acc.person, acc.teams.join("|"), acc.title]);
   // Forms with unsaved changes register here. Leaving one asks first (see guard).
   const dirty = useRef(new Set());
@@ -359,7 +398,24 @@ if (frozen(a)) return denyFrozen(a);
     // Runs fn now, or asks first when a form on screen has unsaved changes.
     const guard = (fn, force) => { if (dirty.current.size && !force) setLeave(() => fn); else fn(); };
     const unsaved = (id, on) => { on ? dirty.current.add(id) : dirty.current.delete(id); };
-    const acts = live ? liveActions() : actions;
+    const live0 = live ? liveActions() : actions;
+    // While previewing, nothing writes. One wrapper over the whole actions
+    // object rather than a check inside each one, so an action added later is
+    // covered without anybody having to remember this.
+    const acts = previewing
+      ? new Proxy({}, {
+          get: (_t, k) => {
+            // Leave symbols and "then" alone: a thenable actions object would
+            // make anything that awaits it hang.
+            if (typeof k === "symbol" || k === "then") return undefined;
+            return () => {
+              say(`You're looking at Grove as ${ROLE_LABEL[viewAs]}. Switch back to You to make changes.`, "danger");
+              console.warn("[grove-v2] blocked while previewing:", String(k), "as", viewAs);
+              return false;
+            };
+          },
+        })
+      : live0;
     // Live mode. Each register action first runs the prototype's own version (permission checks, instant screen update),
     // then sends the change to the database and reads everything back. If the database says no, the screen is put back.
     function liveActions() {
@@ -425,11 +481,13 @@ if (frozen(a)) return denyFrozen(a);
         setReportIds(mode) { const was = state.settings.reportIds; const ok = actions.setReportIds(mode); if (ok && mode !== was) persist(L.setReportIds(mode)); return ok; },
       }, { get: (t, k) => t[k] || notLive });
     }
-    return { ...state, live: !!live, role, me, myEmail, home: acc.nav[0]?.[0] || "myapps", guard, unsaved, userDisabled, frozen, isSecops, isLead, isAdmin, isMine, manages, coLeads, canDetail, canEdit, canWork, allSc, scFor, fFor, selfCheckStatus, statusOf, actions: acts, say, appById,
+    return { ...state, live: !!live, role, previewing, me, myEmail, home: acc.nav[0]?.[0] || "myapps", guard, unsaved, userDisabled, frozen, isSecops, isLead, isAdmin, isMine, manages, coLeads, canDetail, canEdit, canWork, allSc, scFor, fFor, selfCheckStatus, statusOf, actions: acts, say, appById,
       go: (view, extra = {}, force) => guard(() => { dirty.current.clear(); setNav({ view, ...extra }); window.scrollTo(0, 0); }, force) };
-  }, [state, role, me, acc.held.join("|"), acc.blocked]);
+  }, [state, role, viewAs, previewing, me, acc.held.join("|"), acc.blocked]);
 
   const switchRole = (r) => ctx.guard(() => { dirty.current.clear(); setRole(r); setNav({ view: access(state, r, live).nav[0]?.[0] || "myapps" }); });
+  // Live: look through another role, or "v = null" to go back to being yourself.
+  const switchView = (v) => ctx.guard(() => { dirty.current.clear(); setViewAs(v); setNav({ view: access(state, role, live, v).nav[0]?.[0] || "myapps" }); });
   const queueCount = state.apps.filter(a => ctx.scFor(a.id) && ["Not started", "In review"].includes(a.review)).length;
   const myOpen = state.findings.filter(f => isOpen(f) && ctx.manages(ctx.appById(f.appId))).length;
   const counts = { queue: queueCount, myapps: myOpen || null, dpo: state.findings.filter(f => f.dpo && f.dpoDecision === "Pending").length };
@@ -461,16 +519,13 @@ if (frozen(a)) return denyFrozen(a);
               <div style={{ fontSize: 11.5, letterSpacing: 0.2, color: C.kangkong200 }}>Team-Built Apps</div>
             </div>
           </div>
+          {canPreview && <RoleSwitch label="View as" value={viewAs || "me"}
+            options={[["me", "You"], ...Object.keys(NAV).map(r => [r, ROLE_LABEL[r]])]}
+            onPick={(v) => switchView(v === "me" ? null : v)} />}
+          {previewing && <span style={{ fontSize: 11, fontWeight: 700, color: C.kangkong700, background: C.white, borderRadius: DS.radius.full, padding: "3px 10px", whiteSpace: "nowrap" }}>Read-only</span>}
           {live && <Btn small kind="onDark" onClick={() => ctx.guard(() => live.signOut())}>Sign out</Btn>}
-          {!live && <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 11, fontWeight: 600, color: C.kangkong200, textTransform: "uppercase", letterSpacing: 0.5 }}>Prototype · view as</span>
-            <div style={{ display: "flex", gap: 2, background: "rgba(255,255,255,0.14)", borderRadius: DS.radius.md, padding: 2 }}>
-              {Object.keys(NAV).map(r => (
-                <button key={r} onClick={() => switchRole(r)} style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, padding: "5px 10px", whiteSpace: "nowrap", border: "none", borderRadius: DS.radius.sm, cursor: "pointer", transition: "all 0.15s",
-                  background: role === r ? C.white : "transparent", color: role === r ? C.kangkong700 : "rgba(255,255,255,0.8)", boxShadow: role === r ? DS.shadow.sm : "none" }}>{ROLE_LABEL[r]}</button>
-              ))}
-            </div>
-          </div>}
+          {!live && <RoleSwitch label="Prototype · view as" value={role}
+            options={Object.keys(NAV).map(r => [r, ROLE_LABEL[r]])} onPick={switchRole} />}
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ width: 32, height: 32, borderRadius: DS.radius.full, background: C.white, color: C.kangkong700, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700 }}>{me.name.split(" ").map(w => w[0]).join("")}</div>
             <div><div style={{ fontSize: 13, fontWeight: 600, color: C.white }}>{me.name}</div><div style={{ fontSize: 11, color: C.kangkong200 }}>{me.title}</div></div>

@@ -239,6 +239,13 @@ control that edits it. An unrecognised domain is rejected at sign-in.
 
 In v2 these map onto `secops | team_lead | admin` in `reg_roles`, and any v1 admin is a v2 Admin.
 
+**"View as" (live mode) is a preview, not a grant.** Only a real Admin is offered it; while it is
+on, `ctx.actions` is a Proxy that refuses every call, and `ctx.previewing` is true. It changes the
+menu and the page affordances, never what anyone may do — and it can reveal nothing, because the
+client only holds what the signed-in person's own RLS returned. Never read `role`/`viewAs` to
+decide whether something is allowed; read `isAdmin` / `isSecops` / `isLead`, which come from
+`acc.held`, and let RLS have the final say.
+
 **Check permissions before every mutation.** On failure: do not mutate, show the error, log it.
 Silent failures are not acceptable. Enforce in Supabase RLS too, not only in React.
 
