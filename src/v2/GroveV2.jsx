@@ -4,7 +4,8 @@ import { REPORT_ID_MODES, PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfC
 import { RegisterApp } from "./RegisterApp.jsx";
 import { Dashboard } from "./Dashboard.jsx";
 import { AdminView } from "./AdminViews.jsx";
-import { Btn, CycleStrip } from "./ui.jsx";
+import { Btn, CycleStrip, GroveBackground } from "./ui.jsx";
+import { Motion, rise } from "./motion.jsx";
 import { MyApps, ApprovedList, Guide } from "./OwnerViews.jsx";
 import { AppPage } from "./AppPage.jsx";
 import { Register, FindingsView, FindingPage } from "./Lists.jsx";
@@ -16,8 +17,37 @@ const NAV = {
   secops: [["queue", "Review queue"], ["register", "Apps"], ["findings", "Findings"], ["dpo", "DPO"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["admin", "Admin"], ["guide", "Guide"]],
   admin:  [["admin", "Admin"], ["queue", "Review queue"], ["register", "Apps"], ["findings", "Findings"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["guide", "Guide"]],
 };
+// How the menu is grouped. This is presentation only — the order inside NAV
+// still decides which view a role opens on (access() returns nav[0] as home),
+// so changing a group here can never change where someone lands.
+// "help" is pulled out to the right of the bar, the way a help link usually is.
+const NAV_GROUP = {
+  myapps: "work", queue: "work", findings: "work", dpo: "work",
+  register: "reg", approved: "reg", dashboard: "reg",
+  admin: "manage", guide: "help",
+};
+const NAV_GROUPS = [["work", "Your work"], ["reg", "The register"], ["manage", "Manage"]];
 const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", admin: "Admin" };
 const ROLE_KEY = { SecOps: "secops", "Team lead": "lead", Admin: "admin" };
+
+// One menu item, on the green header. The hover state is held here rather than
+// in CSS because the rest of v2 styles inline and :hover has no inline form.
+function NavItem({ label, count, active, onClick }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <button onClick={onClick} aria-current={active ? "page" : undefined}
+      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      style={{ fontFamily: FF, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", fontSize: 13.5,
+        fontWeight: active ? 600 : 400, padding: "7px 11px 8px", border: "none", borderRadius: `${DS.radius.sm} ${DS.radius.sm} 0 0`,
+        borderBottom: `2px solid ${active ? C.white : "transparent"}`, cursor: "pointer", transition: "background 0.15s, color 0.15s",
+        background: active ? "rgba(255,255,255,0.17)" : hover ? "rgba(255,255,255,0.09)" : "transparent",
+        color: active ? C.white : "rgba(255,255,255,0.84)" }}>
+      {label}
+      {count ? <span style={{ fontSize: 11, fontWeight: 600, borderRadius: DS.radius.full, padding: "1px 8px",
+        background: active ? C.white : "rgba(255,255,255,0.22)", color: active ? C.kangkong700 : C.white }}>{count}</span> : null}
+    </button>
+  );
+}
 // What a person can do comes from the roles the Users list gives them, not from the "view as" button.
 // A person with several roles gets every menu item those roles have. A disabled person gets nothing.
 // In live mode the person is whoever signed in, matched by email; in the prototype it is the "view as" persona.
@@ -405,49 +435,64 @@ if (frozen(a)) return denyFrozen(a);
   const counts = { queue: queueCount, myapps: myOpen || null, dpo: state.findings.filter(f => f.dpo && f.dpoDecision === "Pending").length };
 
   const View = { myapps: MyApps, register: Register, app: AppPage, approved: ApprovedList, guide: Guide, admin: AdminView, queue: ReviewQueue, findings: FindingsView, dpo: DpoView, dashboard: Dashboard, newapp: RegisterApp, finding: FindingPage }[nav.view] || MyApps;
+  // A nav id nobody has grouped yet still shows up, under "Your work", rather
+  // than quietly vanishing from the menu.
+  const groupOf = (id) => NAV_GROUP[id] || "work";
+  const navGroups = NAV_GROUPS.map(([key, title]) => ({ key, title, items: acc.nav.filter(([id]) => groupOf(id) === key) })).filter(g => g.items.length);
+  const navHelp = acc.nav.filter(([id]) => groupOf(id) === "help");
 
   return (
-    <div style={{ fontFamily: FF, minHeight: "100vh", background: C.mushroom50, color: C.mushroom900 }}>
-      <header style={{ position: "sticky", top: 0, zIndex: 30, background: C.white, borderBottom: `1px solid ${C.mushroom200}` }}>
+    <div className="gv2" style={{ fontFamily: FF, minHeight: "100vh", background: C.mushroom50, color: C.mushroom900 }}>
+      <Motion />
+      <GroveBackground />
+      <header style={{ position: "sticky", top: 0, zIndex: 30, color: C.white, boxShadow: DS.shadow.md,
+        background: `linear-gradient(135deg, ${C.kangkong700} 0%, ${C.kangkong600} 48%, ${C.kangkong500} 100%)` }}>
         <div style={{ maxWidth: 1252, margin: "0 auto", padding: "10px 36px 0", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginRight: "auto" }}>
-            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill={C.kangkong500} /><path d="M14 22V12m0 0c0-3 2-5 6-5 0 4-2 6-6 5Zm0 3c0-2.500-1.500-4-5-4 0 3.500 1.500 5 5 4Z" stroke={C.white} strokeWidth="1.800" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <svg width="30" height="30" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill={C.white} /><path d="M14 22V12m0 0c0-3 2-5 6-5 0 4-2 6-6 5Zm0 3c0-2.500-1.500-4-5-4 0 3.500 1.500 5 5 4Z" stroke={C.kangkong600} strokeWidth="1.800" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
             <div>
-              <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.1 }}>Grove</div>
-              <div style={{ fontSize: 11, color: C.mushroom500 }}>Team-Built Apps</div>
+              <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.1, color: C.white }}>Grove</div>
+              <div style={{ fontSize: 11, color: C.kangkong200 }}>Team-Built Apps</div>
             </div>
           </div>
-          {live && <Btn small onClick={() => ctx.guard(() => live.signOut())}>Sign out</Btn>}
+          {live && <Btn small kind="onDark" onClick={() => ctx.guard(() => live.signOut())}>Sign out</Btn>}
           {!live && <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 11, fontWeight: 600, color: C.mushroom500, textTransform: "uppercase", letterSpacing: 0.5 }}>Prototype · view as</span>
-            <div style={{ display: "flex", gap: 2, background: C.mushroom100, borderRadius: DS.radius.md, padding: 2 }}>
+            <span style={{ fontSize: 11, fontWeight: 600, color: C.kangkong200, textTransform: "uppercase", letterSpacing: 0.5 }}>Prototype · view as</span>
+            <div style={{ display: "flex", gap: 2, background: "rgba(255,255,255,0.14)", borderRadius: DS.radius.md, padding: 2 }}>
               {Object.keys(NAV).map(r => (
-                <button key={r} onClick={() => switchRole(r)} style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, padding: "5px 10px", whiteSpace: "nowrap", border: "none", borderRadius: DS.radius.sm, cursor: "pointer",
-                  background: role === r ? C.white : "transparent", color: role === r ? C.kangkong600 : C.mushroom500, boxShadow: role === r ? DS.shadow.sm : "none" }}>{ROLE_LABEL[r]}</button>
+                <button key={r} onClick={() => switchRole(r)} style={{ fontFamily: FF, fontSize: 12, fontWeight: 600, padding: "5px 10px", whiteSpace: "nowrap", border: "none", borderRadius: DS.radius.sm, cursor: "pointer", transition: "all 0.15s",
+                  background: role === r ? C.white : "transparent", color: role === r ? C.kangkong700 : "rgba(255,255,255,0.8)", boxShadow: role === r ? DS.shadow.sm : "none" }}>{ROLE_LABEL[r]}</button>
               ))}
             </div>
           </div>}
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <div style={{ width: 32, height: 32, borderRadius: DS.radius.full, background: C.kangkong100, color: C.kangkong700, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700 }}>{me.name.split(" ").map(w => w[0]).join("")}</div>
-            <div><div style={{ fontSize: 13, fontWeight: 600 }}>{me.name}</div><div style={{ fontSize: 11, color: C.mushroom500 }}>{me.title}</div></div>
+            <div style={{ width: 32, height: 32, borderRadius: DS.radius.full, background: C.white, color: C.kangkong700, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700 }}>{me.name.split(" ").map(w => w[0]).join("")}</div>
+            <div><div style={{ fontSize: 13, fontWeight: 600, color: C.white }}>{me.name}</div><div style={{ fontSize: 11, color: C.kangkong200 }}>{me.title}</div></div>
           </div>
         </div>
-        <nav aria-label="Main" style={{ maxWidth: 1252, margin: "0 auto", padding: "6px 28px 0", display: "flex", gap: 2, overflowX: "auto" }}>
-          {acc.nav.map(([id, label]) => {
-            const active = nav.view === id;
-            return (
-              <button key={id} onClick={() => ctx.go(id)} aria-current={active ? "page" : undefined} style={{ fontFamily: FF, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", fontSize: 14,
-                fontWeight: active ? 600 : 400, padding: "9px 10px 10px", border: "none", borderBottom: `2px solid ${active ? C.kangkong500 : "transparent"}`, cursor: "pointer",
-                background: "transparent", color: active ? C.kangkong700 : C.mushroom700, transition: "all 0.15s" }}>
-                {label}
-                {counts[id] ? <span style={{ fontSize: 11, fontWeight: 600, background: active ? C.kangkong500 : C.mushroom200, color: active ? C.white : C.mushroom700, borderRadius: DS.radius.full, padding: "1px 8px" }}>{counts[id]}</span> : null}
-              </button>
-            );
-          })}
+        <nav aria-label="Main" style={{ background: "rgba(0,0,0,0.14)" }}>
+          <div style={{ maxWidth: 1252, margin: "0 auto", padding: "0 28px", display: "flex", alignItems: "flex-end", gap: 10, overflowX: "auto" }}>
+            {navGroups.map((g, i) => (
+              <React.Fragment key={g.key}>
+                {i > 0 && <span aria-hidden="true" style={{ flexShrink: 0, width: 1, alignSelf: "stretch", margin: "14px 2px 8px", background: "rgba(255,255,255,0.22)" }} />}
+                <div role="group" aria-label={g.title} style={{ display: "flex", flexDirection: "column", paddingTop: 5 }}>
+                  <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.9, textTransform: "uppercase", color: "rgba(255,255,255,0.52)", padding: "0 11px 1px", whiteSpace: "nowrap" }}>{g.title}</span>
+                  <span style={{ display: "flex", gap: 2 }}>
+                    {g.items.map(([id, label]) => <NavItem key={id} label={label} count={counts[id]} active={nav.view === id} onClick={() => ctx.go(id)} />)}
+                  </span>
+                </div>
+              </React.Fragment>
+            ))}
+            {navHelp.length > 0 && (
+              <div style={{ display: "flex", gap: 2, marginLeft: "auto", paddingLeft: 10 }}>
+                {navHelp.map(([id, label]) => <NavItem key={id} label={label} count={counts[id]} active={nav.view === id} onClick={() => ctx.go(id)} />)}
+              </div>
+            )}
+          </div>
         </nav>
       </header>
 
-      <main style={{ minWidth: 0, padding: "20px 36px 60px" }}>
+      <main style={{ position: "relative", zIndex: 1, minWidth: 0, padding: "20px 36px 60px" }}>
         <div style={{ maxWidth: 1180, margin: "0 auto" }}>
           <CycleStrip live={!!live} />
           {acc.blocked ? (
@@ -455,7 +500,13 @@ if (frozen(a)) return denyFrozen(a);
               <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Your account is disabled</div>
               <div style={{ fontSize: 14, lineHeight: 1.55, color: C.mushroom700 }}>You can't open Grove with this account. Nothing of yours was deleted: your apps, comments and history are kept. If you think this is a mistake, ask a Grove Admin to enable your account.</div>
             </div>
-          ) : <View key={`${role}:${nav.view}:${nav.appId || ""}:${nav.tab || ""}:${nav.findingId || ""}`} ctx={ctx} nav={nav} />}
+          ) : (
+            // Keyed on the page, so moving between pages replays the entrance
+            // instead of swapping the content underneath you with no transition.
+            <div key={`${role}:${nav.view}:${nav.appId || ""}:${nav.tab || ""}:${nav.findingId || ""}`} style={rise()}>
+              <View ctx={ctx} nav={nav} />
+            </div>
+          )}
         </div>
       </main>
 

@@ -123,7 +123,7 @@ initials, and its first `toolUsed` entry. It does **not** read stage or departme
 
 ```jsx
 <Badge label="Open" tone="warn" dot title="..." />   // adds: warn tone, dot, title
-<Btn kind="primary" small onClick={...}>Save</Btn>   // primary | secondary | danger | ghost
+<Btn kind="primary" small onClick={...}>Save</Btn>   // primary | secondary | danger | ghost | onDark
 <Card pad={18} onClick={...}>…</Card>                // hover lifts to shadow.md when clickable
 <Table head={[…]} empty="No apps match." />          // + <Row onClick> for clickable rows
 <Tabs tabs={[{id,label,count}]} value={tab} onChange={setTab} />
@@ -134,10 +134,40 @@ initials, and its first `toolUsed` entry. It does **not** read stage or departme
 <Signal label="Link check" value="Exposed" tone="danger" sub="…" />
 <CycleStrip live={false} />                          // the revalidation strip, once per page
 <PriorityBadge p="Critical" /> <ReviewBadge s="Approved" /> <AppId id="MPS-04" />
+<GroveBackground />                                  // the fixed page wash — once per root
 ```
 
 Team colours come from `teamColor(team)` — a fixed map for known teams, and a stable hash for
 unknown ones. Never assign a team colour by hand.
+
+`kind="onDark"` is for the green header, where a white button on white would vanish.
+
+### Header and menu (v2)
+
+The header is a green gradient (`kangkong700 → 600 → 500`) carrying white text, with the logo
+inverted — white tile, `kangkong600` sprout. On it, muted text is `kangkong200` and chrome is
+`rgba(255,255,255,…)`, never a mushroom token, which has no contrast against green.
+
+The menu is grouped: **Your work** (myapps, queue, findings, dpo) · **The register** (register,
+approved, dashboard) · **Manage** (admin), with `guide` pushed to the right as help. The map is
+`NAV_GROUP` in `GroveV2.jsx` and is **presentation only** — the order inside `NAV` still decides
+which view a role lands on (`access()` returns `nav[0]` as home). An id missing from `NAV_GROUP`
+falls back to "Your work" rather than disappearing from the menu.
+
+### Motion (`src/v2/motion.jsx`)
+
+```jsx
+<Motion />                       // the <style> tag with the keyframes — once per root
+style={{ ...rise(120) }}         // entrance; the arg staggers a list
+style={{ ...fade(0) }}           // entrance without the lift
+style={{ ...sweep(220, 600) }}   // a bar drawing itself from its left edge
+const n = useCountUp(value)      // a number that counts up, eased
+```
+
+Rules: the root element carries `className="gv2"`, which is what the reduced-motion reset is
+scoped to — without it, nothing respects `prefers-reduced-motion`. Keep looping animation to one
+thing per screen that genuinely means "look here"; everything else animates once on arrival.
+Cap a stagger (`Math.min(i, 12) * 40`) so a long list doesn't crawl in.
 
 ### View mode switcher
 

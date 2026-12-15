@@ -24,6 +24,8 @@ export function Btn({ children, kind = "secondary", onClick, disabled, small, st
     secondary: { background: hover ? C.mushroom100 : C.white, color: C.mushroom800, border: `1px solid ${C.mushroom300}` },
     danger: { background: hover ? C.tomato600 : C.tomato500, color: C.white, border: `1px solid ${C.tomato500}` },
     ghost: { background: hover ? C.mushroom100 : "transparent", color: C.kangkong600, border: "1px solid transparent" },
+    // For the green header, where white-on-white would vanish.
+    onDark: { background: hover ? "rgba(255,255,255,0.24)" : "rgba(255,255,255,0.12)", color: C.white, border: "1px solid rgba(255,255,255,0.38)" },
   };
   return (
     <button onClick={disabled ? undefined : onClick} disabled={disabled} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
@@ -275,6 +277,46 @@ export function CycleStrip({ live }) {
         details due {fmtDate(CYCLE.updateBy)} · approved list {fmtDate(CYCLE.publish)}{left > 0 ? ` (${left} days)` : ""}
       </span>
       <Badge tone={live ? "pending" : "neutral"} label={live ? "Live data · the register saves" : "Prototype · nothing is saved"} />
+    </div>
+  );
+}
+
+// ── Page background ───────────────────────────────────────────────────────────
+// A quiet wash behind every v2 page: a warm-to-green gradient, a faint dot
+// grid, and three blurred colour fields that drift very slowly. Fixed, so it
+// stays put while the page scrolls, and aria-hidden with pointer-events off so
+// it is invisible to screen readers and never intercepts a click.
+//
+// Inline SVG, never an external image — the same rule v1's ProjectImage follows.
+// Cards sit on white, so this only shows through the gutters. Keep it faint: a
+// register of security findings should not look like a landing page.
+export function GroveBackground() {
+  return (
+    <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: 0, pointerEvents: "none", overflow: "hidden" }}>
+      <svg width="100%" height="100%" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" style={{ display: "block" }}>
+        <defs>
+          <linearGradient id="gv2-wash" x1="0" y1="0" x2="0.35" y2="1">
+            <stop offset="0" stopColor={C.kangkong50} />
+            <stop offset="0.55" stopColor={C.mushroom50} />
+            <stop offset="1" stopColor={C.mushroom50} />
+          </linearGradient>
+          <pattern id="gv2-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+            <circle cx="1.6" cy="1.6" r="1.6" fill={C.mushroom300} fillOpacity="0.38" />
+          </pattern>
+          <filter id="gv2-soft" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="95" />
+          </filter>
+        </defs>
+        <rect width="1440" height="900" fill="url(#gv2-wash)" />
+        <rect width="1440" height="900" fill="url(#gv2-dots)" />
+        <g filter="url(#gv2-soft)">
+          <circle cx="150" cy="60" r="230" fill={C.kangkong400} fillOpacity="0.26"
+            style={{ animation: "gv2-driftA 26s ease-in-out infinite" }} />
+          <circle cx="1310" cy="170" r="250" fill={C.wintermelon400} fillOpacity="0.16"
+            style={{ animation: "gv2-driftB 32s ease-in-out infinite" }} />
+          <circle cx="860" cy="-60" r="200" fill={C.mango100} fillOpacity="0.5" />
+        </g>
+      </svg>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { DS, C, FF } from "./tokens.js";
-import { Btn } from "./ui.jsx";
+import { Btn, GroveBackground } from "./ui.jsx";
+import { Motion, rise } from "./motion.jsx";
 import GroveV2 from "./GroveV2.jsx";
 import { allowedEmail, dryLive, getSession, loadLive, onAuthChange, save, signIn, signOut } from "./live.js";
 
@@ -31,10 +32,14 @@ function Signed() {
   const reload = async () => { const r = await loadLive(session); if (r.status === "ready") return r.state; setLive(r); return null; };
   if (live?.status === "ready") return <GroveV2 live={{ me: live.me, state: live.state, signOut, save, reload }} />;
 
+  // The sign-in page gets the same background as the rest of v2, so it is the
+  // first thing a person sees rather than a plain grey card.
   const Box = ({ title, children }) => (
-    <div style={{ fontFamily: FF, minHeight: "100vh", background: C.mushroom50, color: C.mushroom900, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-      <div style={{ width: 520, background: C.white, border: `1px solid ${C.mushroom200}`, borderRadius: DS.radius.lg, padding: 28, boxShadow: DS.shadow.sm }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: C.mushroom500, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>Grove | Team-Built Apps</div>
+    <div className="gv2" style={{ fontFamily: FF, minHeight: "100vh", background: C.mushroom50, color: C.mushroom900, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <Motion />
+      <GroveBackground />
+      <div style={{ position: "relative", zIndex: 1, width: 520, background: C.white, border: `1px solid ${C.mushroom200}`, borderRadius: DS.radius.lg, padding: 28, boxShadow: DS.shadow.lg, ...rise() }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: C.kangkong600, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>Grove | Team-Built Apps</div>
         <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>{title}</div>
         <div style={{ fontSize: 14, lineHeight: 1.55, color: C.mushroom700 }}>{children}</div>
       </div>
