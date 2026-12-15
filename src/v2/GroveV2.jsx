@@ -26,7 +26,7 @@ const NAV_GROUP = {
   register: "reg", approved: "reg", dashboard: "reg",
   admin: "manage", guide: "help",
 };
-const NAV_GROUPS = [["work", "Your work"], ["reg", "The register"], ["manage", "Manage"]];
+const NAV_GROUPS = [["reg", "The register"], ["work", "Your work"], ["manage", "Manage"]];
 const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", admin: "Admin" };
 const ROLE_KEY = { SecOps: "secops", "Team lead": "lead", Admin: "admin" };
 
@@ -447,12 +447,15 @@ if (frozen(a)) return denyFrozen(a);
       <GroveBackground />
       <header style={{ position: "sticky", top: 0, zIndex: 30, color: C.white, boxShadow: DS.shadow.md,
         background: `linear-gradient(135deg, ${C.kangkong700} 0%, ${C.kangkong600} 48%, ${C.kangkong500} 100%)` }}>
-        <div style={{ maxWidth: 1252, margin: "0 auto", padding: "10px 36px 0", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginRight: "auto" }}>
-            <svg width="30" height="30" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill={C.white} /><path d="M14 22V12m0 0c0-3 2-5 6-5 0 4-2 6-6 5Zm0 3c0-2.500-1.500-4-5-4 0 3.500 1.500 5 5 4Z" stroke={C.kangkong600} strokeWidth="1.800" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        {/* Full width, not the centred 1252 column the page content uses: the
+            brand belongs in the corner of the window, not indented to meet a
+            table edge. */}
+        <div style={{ padding: "13px 24px 3px", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginRight: "auto" }}>
+            <svg width="38" height="38" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill={C.white} /><path d="M14 22V12m0 0c0-3 2-5 6-5 0 4-2 6-6 5Zm0 3c0-2.500-1.500-4-5-4 0 3.500 1.500 5 5 4Z" stroke={C.kangkong600} strokeWidth="1.800" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
             <div>
-              <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.1, color: C.white }}>Grove</div>
-              <div style={{ fontSize: 11, color: C.kangkong200 }}>Team-Built Apps</div>
+              <div style={{ fontSize: 21, fontWeight: 700, lineHeight: 1.15, letterSpacing: -0.2, color: C.white }}>Grove</div>
+              <div style={{ fontSize: 11.5, letterSpacing: 0.2, color: C.kangkong200 }}>Team-Built Apps</div>
             </div>
           </div>
           {live && <Btn small kind="onDark" onClick={() => ctx.guard(() => live.signOut())}>Sign out</Btn>}
@@ -471,7 +474,9 @@ if (frozen(a)) return denyFrozen(a);
           </div>
         </div>
         <nav aria-label="Main" style={{ background: "rgba(0,0,0,0.14)" }}>
-          <div style={{ maxWidth: 1252, margin: "0 auto", padding: "0 28px", display: "flex", alignItems: "flex-end", gap: 10, overflowX: "auto" }}>
+          {/* 13 + the 11 inside each button lines the menu text up with the
+              logo at 24, so the two header rows share one left edge. */}
+          <div style={{ padding: "0 13px", display: "flex", alignItems: "flex-end", gap: 10, overflowX: "auto" }}>
             {navGroups.map((g, i) => (
               <React.Fragment key={g.key}>
                 {i > 0 && <span aria-hidden="true" style={{ flexShrink: 0, width: 1, alignSelf: "stretch", margin: "14px 2px 8px", background: "rgba(255,255,255,0.22)" }} />}
