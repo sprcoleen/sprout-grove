@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from "react";
 import { DS, C, FF, MONO } from "./tokens.js";
-import { fmtDate, isOverdue, isOpen, TODAY, daysBetween, STATUS } from "./mock.js";
+import { fmtDate, isOverdue, isOpen, TODAY, daysBetween, STATUS, CYCLE } from "./mock.js";
 
 const TONES = {
   neutral: [C.mushroom100, C.mushroom700], success: [C.kangkong100, C.kangkong700], danger: [C.tomato100, C.tomato600],
@@ -201,3 +201,80 @@ export const DL = ({ items }) => (
     {items.filter(Boolean).map(([k, v], i) => <React.Fragment key={i}><Muted>{k}</Muted><div style={{ fontFamily: FF, fontSize: 13, color: C.mushroom900, lineHeight: 1.5 }}>{v}</div></React.Fragment>)}
   </div>
 );
+
+// ── Identity and warmth ───────────────────────────────────────────────────────
+// Every app carries its team's colour and the Grove sprout, so the register
+// still looks like a Sprout product and a team's apps read as a set. Drawn as
+// inline SVG — the same rule as v1's ProjectImage: never an external image.
+const TEAM_COLOR = {
+  CSM: C.kangkong500, TC: C.blueberry500, HR: C.ubas500,
+  MPS: C.wintermelon500, TECH: C.mushroom700, FIN: C.carrot500, PRD: C.mango600,
+};
+const SPARE = [C.kangkong500, C.blueberry500, C.ubas500, C.wintermelon500, C.carrot500, C.mango600];
+// A team we have no colour for still gets a stable one, not a random one per render.
+export const teamColor = (team) => TEAM_COLOR[team] ||
+  SPARE[[...String(team || "")].reduce((n, ch) => n + ch.charCodeAt(0), 0) % SPARE.length];
+
+export function AppMark({ team, size = 52, title }) {
+  const color = teamColor(team);
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" role="img" aria-label={title || `${team || "Unassigned"} app`} style={{ flexShrink: 0, display: "block" }}>
+      <rect width="28" height="28" rx="9" fill={color} fillOpacity="0.12" />
+      <rect x="0.5" y="0.5" width="27" height="27" rx="8.5" fill="none" stroke={color} strokeOpacity="0.3" />
+      <path d="M14 22V12m0 0c0-3 2-5 6-5 0 4-2 6-6 5Zm0 3c0-2.5-1.5-4-5-4 0 3.5 1.5 5 5 4Z"
+        stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export const TeamChip = ({ team }) => {
+  const color = teamColor(team);
+  return (
+    <span style={{ fontFamily: FF, display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 600,
+      color, background: `${color}1f`, borderRadius: DS.radius.full, padding: "2px 9px", whiteSpace: "nowrap" }}>
+      <span style={{ width: 6, height: 6, borderRadius: DS.radius.full, background: color }} />{team || "No team"}
+    </span>
+  );
+};
+
+// A single headline fact, coloured by what it means. Used for the three signals
+// that decide whether an app needs attention: link check, review, self-check.
+export function Signal({ label, value, tone = "neutral", sub }) {
+  const [bg, fg] = TONES[tone] || TONES.neutral;
+  return (
+    <div style={{ flex: "1 1 170px", minWidth: 0, background: bg, borderRadius: DS.radius.md, padding: "10px 14px" }}>
+      <div style={{ fontFamily: FF, fontSize: 10, fontWeight: 700, color: fg, opacity: 0.8, textTransform: "uppercase", letterSpacing: 0.6 }}>{label}</div>
+      <div style={{ fontFamily: FF, fontSize: 14, fontWeight: 700, color: fg, marginTop: 2, lineHeight: 1.3 }}>{value}</div>
+      {sub && <div style={{ fontFamily: FF, fontSize: 11, color: C.mushroom600, marginTop: 1 }}>{sub}</div>}
+    </div>
+  );
+}
+export const LINK_TONE = { "Exposed": "danger", "Login required": "success", "Not reachable": "neutral", "Not checked": "pending" };
+export const REVIEW_TONE = { "Approved": "success", "Approved + fix-by": "pending", "Fixes required": "danger", "In review": "info", "Not started": "neutral", "Retired": "neutral" };
+
+// One line telling you where the revalidation cycle has got to. Replaces the
+// pair of chips and the banner that repeated the same dates on My apps.
+export function CycleStrip({ live }) {
+  const span = daysBetween(CYCLE.reviewFrom, CYCLE.publish) || 1;
+  const gone = Math.max(0, Math.min(span, daysBetween(CYCLE.reviewFrom, TODAY)));
+  const started = TODAY >= CYCLE.reviewFrom;
+  const left = daysBetween(TODAY, CYCLE.publish);
+  return (
+    <div style={{ fontFamily: FF, display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",
+      background: C.white, border: `1px solid ${C.mushroom200}`, borderRadius: DS.radius.lg, padding: "9px 14px", marginBottom: 16 }}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 600, color: C.mushroom900, whiteSpace: "nowrap" }}>
+        <span style={{ width: 7, height: 7, borderRadius: DS.radius.full, background: started ? C.kangkong500 : C.mushroom400 }} />
+        {CYCLE.name}
+        <span style={{ fontWeight: 400, color: C.mushroom600 }}>· {started ? "review under way" : "not started"}</span>
+        <Info text={`App details and self-check reports were due ${fmtDate(CYCLE.updateBy)}. On ${fmtDate(CYCLE.publish)}, apps that pass become the approved list; apps found vulnerable are left off until their fixes are done.`} />
+      </span>
+      <span style={{ flex: "1 1 120px", minWidth: 80, height: 5, borderRadius: DS.radius.full, background: C.mushroom200, overflow: "hidden" }}>
+        <span style={{ display: "block", width: `${Math.round((gone / span) * 100)}%`, height: "100%", background: C.kangkong400, borderRadius: DS.radius.full }} />
+      </span>
+      <span style={{ fontSize: 11, color: C.mushroom600, whiteSpace: "nowrap" }}>
+        details due {fmtDate(CYCLE.updateBy)} · approved list {fmtDate(CYCLE.publish)}{left > 0 ? ` (${left} days)` : ""}
+      </span>
+      <Badge tone={live ? "pending" : "neutral"} label={live ? "Live data · the register saves" : "Prototype · nothing is saved"} />
+    </div>
+  );
+}

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { DS, C, FF } from "./tokens.js";
 import { PRIORITIES, REVIEW_STATUSES, LINK_CHECKS, CHECK_NAMES, STATUS, TODAY, fmtDate, addDays, isUnconfirmed, needsSelfCheck, canSelfCheck, incompleteFields, isOpen, fnum } from "./mock.js";
-import { Btn, Card, H2, Label, Muted, Mono, Select, Input, Tabs, Banner, Table, Row, td, ReviewBadge, StatusBadge, Deadline, useUnsaved } from "./ui.jsx";
+import { Btn, Card, H2, Label, Muted, Mono, Select, Input, Tabs, Banner, Table, Row, td, ReviewBadge, StatusBadge, Deadline, useUnsaved, AppId, AppMark, TeamChip, PriorityBadge, Signal, LINK_TONE, REVIEW_TONE } from "./ui.jsx";
 import { todos, AnswersTab, CheckTab, HistoryTab, HolidayNote } from "./OwnerViews.jsx";
 import { SeverityCell, Tag } from "./Lists.jsx";
 import { SLA, addWorkingDays } from "./mock.js";
@@ -15,6 +15,15 @@ const Fact = ({ label, children }) => (
   <div style={{ borderBottom: `1px solid ${C.mushroom200}`, padding: "8px 0 10px" }}>
     <div style={{ fontFamily: FF, fontSize: 11, fontWeight: 600, color: C.mushroom600, marginBottom: 2 }}>{label}</div>
     <div style={{ fontFamily: FF, fontSize: 14, color: C.mushroom900, lineHeight: 1.45, wordBreak: "break-word" }}>{children}</div>
+  </div>
+);
+// The app's details read as four short groups rather than one 16-cell grid, so
+// there is an order to read them in. The headings are the questions SecOps and
+// the owner actually ask: what is it, where does it run, what does it touch.
+const FactGroup = ({ title, children, last }) => (
+  <div style={{ marginBottom: last ? 0 : 18 }}>
+    <div style={{ fontFamily: FF, fontSize: 11, fontWeight: 700, color: C.kangkong700, textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 2 }}>{title}</div>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", columnGap: 20 }}>{children}</div>
   </div>
 );
 const Sub = ({ children }) => <div style={{ fontFamily: FF, fontSize: 13, fontWeight: 700, margin: "12px 0 4px" }}>{children}</div>;
@@ -36,13 +45,32 @@ export function AppPage({ ctx, nav }) {
   return (
     <>
       <Btn small onClick={() => ctx.go("register")}>Back</Btn>
-      <h1 style={{ fontFamily: FF, fontSize: 28, fontWeight: 700, margin: "12px 0 8px", color: C.mushroom900 }}>{app.id} {app.name}</h1>
-      <Muted style={{ fontSize: 12, display: "block", margin: "-4px 0 4px" }}>{app.createdBy ? `Registered by ${app.createdBy} on ${fmtDate(app.createdOn)}` : "Imported from the register sheet"}{app.updatedBy && ` · last changed by ${app.updatedBy} on ${fmtDate(app.updatedOn)}${app.updatedAt ? ", " + app.updatedAt : ""}`}</Muted>
-      <Muted style={{ fontSize: 12, display: "block", margin: "0 0 8px" }}>Grove ID <Mono>{app.gid}</Mono> · permanent{app.formerIds?.length > 0 && ` · team ID was ${app.formerIds.join(", ")} before it moved teams`}</Muted>
-      <div style={{ fontFamily: FF, fontSize: 14, display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, background: C.mushroom100, borderRadius: DS.radius.full, padding: "2px 10px" }}><Dot color={STATUS[s.key].color} />{STATUS[s.key].label}</span>
-        {detail && s.reason && <span>· {s.reason}</span>}
-      </div>
+      <Card style={{ margin: "12px 0 14px" }} pad={20}>
+        <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+          <AppMark team={app.team} size={52} />
+          <div style={{ flex: "1 1 320px", minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 5 }}>
+              <AppId id={app.id} /><TeamChip team={app.team} /><PriorityBadge p={app.priority} />
+            </div>
+            <h1 style={{ fontFamily: FF, fontSize: 26, fontWeight: 700, margin: 0, color: C.mushroom900, lineHeight: 1.2 }}>{app.name}</h1>
+            {app.purpose && <div style={{ fontFamily: FF, fontSize: 14, color: C.mushroom700, marginTop: 5, maxWidth: 620, lineHeight: 1.5 }}>{app.purpose}</div>}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, flexShrink: 0 }}>
+            <span style={{ fontFamily: FF, display: "inline-flex", alignItems: "center", gap: 7, fontSize: 14, fontWeight: 700,
+              color: STATUS[s.key].color, background: `${STATUS[s.key].color}1a`, borderRadius: DS.radius.full, padding: "5px 14px", whiteSpace: "nowrap" }}>
+              <Dot color={STATUS[s.key].color} />{STATUS[s.key].label}
+            </span>
+            {detail && s.reason && <Muted style={{ fontSize: 12, textAlign: "right", maxWidth: 260 }}>{s.reason}</Muted>}
+          </div>
+        </div>
+        <div style={{ borderTop: `1px solid ${C.mushroom100}`, marginTop: 14, paddingTop: 10 }}>
+          <Muted style={{ fontSize: 12 }}>
+            Grove ID <Mono>{app.gid}</Mono> · permanent{app.formerIds?.length > 0 && ` · team ID was ${app.formerIds.join(", ")} before it moved teams`}
+            {" · "}{app.createdBy ? `registered by ${app.createdBy} on ${fmtDate(app.createdOn)}` : "imported from the register sheet"}
+            {app.updatedBy && ` · last changed by ${app.updatedBy} on ${fmtDate(app.updatedOn)}${app.updatedAt ? ", " + app.updatedAt : ""}`}
+          </Muted>
+        </div>
+      </Card>
       {canUpload && tab !== "check" && <div style={{ marginBottom: 14 }}><Btn kind="primary" onClick={() => setTab("check")}>Upload a self-check for this app</Btn></div>}
       {frozen && <Banner tone="pending" title={`Frozen: team ${app.team} is disabled`}>This app is read-only. Nobody can edit its details, upload a self-check, change its findings or record a review until an Admin enables team {app.team} again. Nothing was deleted.</Banner>}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
@@ -92,16 +120,34 @@ function Overview({ ctx, app, setTab, editing, setEditing }) {
       )}
       {editing ? <div><AnswersTab ctx={ctx} app={app} onDone={() => setEditing(false)} /></div> : <>
       <Card>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", columnGap: 20 }}>
-          <Fact label="Team">{app.team}</Fact><Fact label="Priority">{app.priority}</Fact><Fact label="Still in use">{app.inUse || "Not stated"}</Fact><Fact label="Used by">{app.usedBy || "Not stated"}</Fact>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 18 }}>
+          <Signal label="Link check (SecOps)" value={app.linkCheck} tone={LINK_TONE[app.linkCheck] || "neutral"} />
+          <Signal label="Review status" value={app.review} tone={REVIEW_TONE[app.review] || "neutral"} />
+          <Signal label="Self-check" value={sc ? (VERDICT[sc.verdict] || [sc.verdict])[0] : "None yet"}
+            tone={sc ? ({ exclude: "danger", secops_review: "accent", approve_with_fix_by: "pending", no_issues: "success" }[sc.verdict] || "neutral") : "neutral"}
+            sub={sc ? shortDate(sc.runDate) : needsSelfCheck(app) ? "Required" : "Not required"} />
+        </div>
+        <FactGroup title="What it is">
+          {/* The header band already carries the purpose; show the field only when it is missing, so the gap still prompts the owner to fill it in. */}
+          {!app.purpose && <Fact label="What it does">Not stated</Fact>}
+          <Fact label="Used by">{app.usedBy || "Not stated"}</Fact>
+          <Fact label="Still in use">{app.inUse || "Not stated"}</Fact>
+        </FactGroup>
+        <FactGroup title="Where it runs">
           <Fact label="Where it runs">{app.runs || "Not stated"}</Fact>
           <Fact label="Link">{!app.link ? "None" : !detail && ctx.statusOf(app).key === "act" ? <Muted style={{ fontSize: 12 }}>Hidden while its data may be reachable without sign-in</Muted> : <Mono>{app.link}</Mono>}</Fact>
-          <Fact label="Backend and sign-in">{app.backend || "Not stated"}</Fact><Fact label="Data it touches">{app.data || "Not stated"}</Fact>
-          <Fact label="Sends data to AI">{app.ai || "Not stated"}</Fact><Fact label="Connects to">{app.connects || "None"}</Fact>
-          <Fact label="Link check (SecOps)">{app.linkCheck}</Fact><Fact label="Review status">{app.review}</Fact>
-          {app.purpose && <Fact label="What it does">{app.purpose}</Fact>}
-          {detail && app.secopsNotes && <Fact label="Notes">{app.secopsNotes}</Fact>}
-        </div>
+          <Fact label="Backend and sign-in">{app.backend || "Not stated"}</Fact>
+        </FactGroup>
+        <FactGroup title="What it touches" last={!(detail && app.secopsNotes)}>
+          <Fact label="Data it touches">{app.data || "Not stated"}</Fact>
+          <Fact label="Sends data to AI">{app.ai || "Not stated"}</Fact>
+          <Fact label="Connects to">{app.connects || "None"}</Fact>
+        </FactGroup>
+        {detail && app.secopsNotes && (
+          <FactGroup title="SecOps notes" last>
+            <Fact label="Notes for the next self-check">{app.secopsNotes}</Fact>
+          </FactGroup>
+        )}
       </Card>
 
       <Card>

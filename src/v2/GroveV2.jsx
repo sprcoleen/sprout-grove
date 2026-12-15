@@ -4,7 +4,7 @@ import { REPORT_ID_MODES, PEOPLE, TODAY, CYCLE, initialState, ingest, needsSelfC
 import { RegisterApp } from "./RegisterApp.jsx";
 import { Dashboard } from "./Dashboard.jsx";
 import { AdminView } from "./AdminViews.jsx";
-import { Badge, Btn } from "./ui.jsx";
+import { Btn, CycleStrip } from "./ui.jsx";
 import { MyApps, ApprovedList, Guide } from "./OwnerViews.jsx";
 import { AppPage } from "./AppPage.jsx";
 import { Register, FindingsView, FindingPage } from "./Lists.jsx";
@@ -449,10 +449,7 @@ if (frozen(a)) return denyFrozen(a);
 
       <main style={{ minWidth: 0, padding: "20px 36px 60px" }}>
         <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 8 }}>
-            <Badge label={live ? "Live data · the register saves · self-checks are not live yet" : "Prototype · made-up data · nothing is saved"} tone={live ? "pending" : "neutral"} />
-            <Badge label={`${CYCLE.name}: review ${fmtDate(CYCLE.reviewFrom)} – ${fmtDate(CYCLE.reviewTo)}`} tone="info" />
-          </div>
+          <CycleStrip live={!!live} />
           {acc.blocked ? (
             <div style={{ maxWidth: 520, margin: "80px auto", background: C.white, border: `1px solid ${C.mushroom200}`, borderRadius: DS.radius.lg, padding: 28, boxShadow: DS.shadow.sm }}>
               <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Your account is disabled</div>

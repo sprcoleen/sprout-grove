@@ -42,9 +42,6 @@ export function MyApps({ ctx }) {
           {orphans.map(a => <div key={a.id}><b>{a.id} {a.name}</b>: {ctx.userDisabled(a.owner) ? `${a.owner}'s account is disabled.` : a.inUse === "Not mine" ? `${a.owner} says it isn't theirs.` : "no owner stated."} <span onClick={() => ctx.go("app", { appId: a.id, tab: "answers" })} style={{ color: C.kangkong600, fontWeight: 600, cursor: "pointer" }}>Name the owner →</span></div>)}
         </Banner>
       )}
-      <Banner tone="pending" title={`Revalidation is under way: ${fmtDate(CYCLE.reviewFrom)} to ${fmtDate(CYCLE.reviewTo)}`}>
-        App details and self-check reports were due {fmtDate(CYCLE.updateBy)}. On {fmtDate(CYCLE.publish)}, apps that pass become the approved list; apps found vulnerable are left off until their fixes are done.
-      </Banner>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {mine.map(app => {
           const list = todos(ctx, app);
