@@ -17,6 +17,8 @@ const NAV = {
   secops: [["queue", "Review queue"], ["register", "Apps"], ["findings", "Findings"], ["dpo", "DPO"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["admin", "Admin"], ["guide", "Guide"]],
   admin:  [["admin", "Admin"], ["queue", "Review queue"], ["register", "Apps"], ["findings", "Findings"], ["dashboard", "Dashboard"], ["approved", "Approved list"], ["guide", "Guide"]],
 };
+// A System admin can do everything an Admin can, so they get the same menu.
+NAV.sysadmin = NAV.admin;
 // How the menu is grouped. This is presentation only — the order inside NAV
 // still decides which view a role opens on (access() returns nav[0] as home),
 // so changing a group here can never change where someone lands.
@@ -27,8 +29,10 @@ const NAV_GROUP = {
   admin: "manage", guide: "help",
 };
 const NAV_GROUPS = [["reg", "The register"], ["work", "Your work"], ["manage", "Manage"]];
-const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", admin: "Admin" };
-const ROLE_KEY = { SecOps: "secops", "Team lead": "lead", Admin: "admin" };
+const ROLE_LABEL = { owner: "Owner", lead: "Team lead", secops: "SecOps", admin: "Admin", sysadmin: "System admin" };
+const ROLE_KEY = { SecOps: "secops", "Team lead": "lead", Admin: "admin", "System admin": "sysadmin" };
+// The roles a person can be given, in the order they are shown.
+const ROLE_NAMES = ["SecOps", "Team lead", "Admin", "System admin"];
 
 // One menu item, on the green header. The hover state is held here rather than
 // in CSS because the rest of v2 styles inline and :hover has no inline form.
@@ -76,7 +80,7 @@ function RoleSwitch({ label, options, value, onPick }) {
 //    own RLS returned, so previewing cannot reveal another person's data.
 // The Users list and the database policies stay the only things that decide
 // what anyone may actually do.
-const PREVIEW_AS = { owner: [], lead: ["Team lead"], secops: ["SecOps"], admin: ["Admin"] };
+const PREVIEW_AS = { owner: [], lead: ["Team lead"], secops: ["SecOps"], admin: ["Admin"], sysadmin: ["System admin"] };
 
 function access(state, r, live, previewAs) {
   const person = live ? live.me : PEOPLE[r];
@@ -108,7 +112,7 @@ export default function GroveV2({ live = null }) {
   // Who this person really is, asked before any preview is applied. If the
   // Users list stops calling them an Admin, canPreview goes false and the
   // preview drops away on the next render rather than persisting in state.
-  const canPreview = !!live && access(state, role, live, null).real.includes("Admin");
+  const canPreview = !!live && access(state, role, live, null).real.includes("System admin");
   const previewing = canPreview && !!viewAs;
   const acc = access(state, role, live, previewing ? viewAs : null);
   const me = useMemo(() => ({ ...acc.person, teams: acc.teams, title: acc.title }), [acc.person, acc.teams.join("|"), acc.title]);
@@ -122,7 +126,11 @@ export default function GroveV2({ live = null }) {
 
   const ctx = useMemo(() => {
     const { apps, findings, selfChecks } = state;
-    const isSecops = acc.held.includes("SecOps"), isLead = acc.held.includes("Team lead"), isAdmin = acc.held.includes("Admin");
+    const isSecops = acc.held.includes("SecOps"), isLead = acc.held.includes("Team lead");
+    // A System admin can do everything an Admin can — in the database too, via
+    // reg_is_admin(). Never test for "Admin" alone when deciding what is allowed.
+    const isSysAdmin = acc.held.includes("System admin");
+    const isAdmin = isSysAdmin || acc.held.includes("Admin");
     const userDisabled = (name) => state.roles.some(r => r.disabled && (r.name === name || r.email === name));
     const myEmail = (me.email || emailOf(me.name)).toLowerCase();
     // A person is their sign-in email. Names are for display only: two people can share one.
@@ -227,7 +235,9 @@ if (frozen(a)) return denyFrozen(a);
         if (!isAdmin) return deny("manage users");
         if (isMe(person)) return deny("change your own roles");
         const old = state.roles.find(r => sameP(r, person)) || { name: person.name, email: person.email, roles: [], teams: [] };
-        const roles = ["SecOps", "Team lead", "Admin"].filter(x => patch.roles.includes(x));
+        const roles = ROLE_NAMES.filter(x => patch.roles.includes(x));
+        const wasSys = old.roles.includes("System admin"), wantsSys = roles.includes("System admin");
+        if (wasSys !== wantsSys && !isSysAdmin) return deny("give or take away the System admin role");
         const next = { ...old, roles, teams: roles.includes("Team lead") ? patch.teams : [] };
         const show = (x) => x.roles.map(r => r === "Team lead" ? `Team lead (${x.teams.join(", ") || "no team"})` : r).join(", ") || "no role";
         if (show(next) === show(old)) return true;
@@ -481,7 +491,7 @@ if (frozen(a)) return denyFrozen(a);
         setReportIds(mode) { const was = state.settings.reportIds; const ok = actions.setReportIds(mode); if (ok && mode !== was) persist(L.setReportIds(mode)); return ok; },
       }, { get: (t, k) => t[k] || notLive });
     }
-    return { ...state, live: !!live, role, previewing, me, myEmail, home: acc.nav[0]?.[0] || "myapps", guard, unsaved, userDisabled, frozen, isSecops, isLead, isAdmin, isMine, manages, coLeads, canDetail, canEdit, canWork, allSc, scFor, fFor, selfCheckStatus, statusOf, actions: acts, say, appById,
+    return { ...state, live: !!live, role, previewing, isSysAdmin, me, myEmail, home: acc.nav[0]?.[0] || "myapps", guard, unsaved, userDisabled, frozen, isSecops, isLead, isAdmin, isMine, manages, coLeads, canDetail, canEdit, canWork, allSc, scFor, fFor, selfCheckStatus, statusOf, actions: acts, say, appById,
       go: (view, extra = {}, force) => guard(() => { dirty.current.clear(); setNav({ view, ...extra }); window.scrollTo(0, 0); }, force) };
   }, [state, role, viewAs, previewing, me, acc.held.join("|"), acc.blocked]);
 
@@ -525,7 +535,7 @@ if (frozen(a)) return denyFrozen(a);
           {previewing && <span style={{ fontSize: 11, fontWeight: 700, color: C.kangkong700, background: C.white, borderRadius: DS.radius.full, padding: "3px 10px", whiteSpace: "nowrap" }}>Read-only</span>}
           {live && <Btn small kind="onDark" onClick={() => ctx.guard(() => live.signOut())}>Sign out</Btn>}
           {!live && <RoleSwitch label="Prototype · view as" value={role}
-            options={Object.keys(NAV).map(r => [r, ROLE_LABEL[r]])} onPick={switchRole} />}
+            options={Object.keys(PEOPLE).map(r => [r, ROLE_LABEL[r]])} onPick={switchRole} />}
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ width: 32, height: 32, borderRadius: DS.radius.full, background: C.white, color: C.kangkong700, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700 }}>{me.name.split(" ").map(w => w[0]).join("")}</div>
             <div><div style={{ fontSize: 13, fontWeight: 600, color: C.white }}>{me.name}</div><div style={{ fontSize: 11, color: C.kangkong200 }}>{me.title}</div></div>

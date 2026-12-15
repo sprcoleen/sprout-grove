@@ -237,7 +237,15 @@ control that edits it. An unrecognised domain is rejected at sign-in.
 | **Release Manager** | Belle Asis, Diane Litan — same DB row as Admin | approve/reject stage advancement |
 | **Admin** | `profiles.is_admin = true` | everything, plus edit/delete anything and skip stages |
 
-In v2 these map onto `secops | team_lead | admin` in `reg_roles`, and any v1 admin is a v2 Admin.
+In v2 these map onto `secops | team_lead | admin | system_admin` in `reg_roles`, and any v1 admin
+is a v2 Admin.
+
+**System admin** carries everything Admin carries, plus the "view as" switcher, and is the only
+role that can grant or remove itself. Enforced in the database, not only here: `reg_is_admin()`
+returns true for a `system_admin` row, and the `reg_roles` insert/delete policies refuse a
+`system_admin` row unless `reg_is_system_admin()`. In the app, read `ctx.isAdmin` (true for both)
+or `ctx.isSysAdmin` (true for System admin only) — never `acc.held.includes("Admin")` on its own,
+which silently excludes System admins.
 
 **"View as" (live mode) is a preview, not a grant.** Only a real Admin is offered it; while it is
 on, `ctx.actions` is a Proxy that refuses every call, and `ctx.previewing` is true. It changes the

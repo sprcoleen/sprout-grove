@@ -4,7 +4,7 @@ import { supabase } from "../lib/supabase.js";
 import { CYCLE, CHECK_VERSION } from "./mock.js";
 
 const DOMAINS = ["sprout.ph", "sproutsolutions.io"];
-const ROLE_LABEL = { secops: "SecOps", team_lead: "Team lead", admin: "Admin" };
+const ROLE_LABEL = { secops: "SecOps", team_lead: "Team lead", admin: "Admin", system_admin: "System admin" };
 export const allowedEmail = (email) => DOMAINS.includes((email || "").split("@")[1]);
 
 export const signIn = () => supabase.auth.signInWithOAuth({
@@ -112,6 +112,7 @@ const writes = {
     const u = await known([p]); if (u.error) return fail(u.error);
     const cur = await supabase.from("reg_roles").select("id, role, team").eq("email", email); if (cur.error) return fail(cur.error);
     const want = [
+      ...(roles.includes("System admin") ? [["system_admin", null]] : []),
       ...(roles.includes("Admin") && !skipAdmin ? [["admin", null]] : []),
       ...(roles.includes("SecOps") ? [["secops", null]] : []),
       ...(roles.includes("Team lead") ? teams.map(t => ["team_lead", t]) : []),
@@ -150,7 +151,9 @@ export function dryLive() {
   return {
     me, signOut: () => {}, reload: async () => null,
     state: { apps: [], findings: [], selfChecks: [], reviews: [], uploads: [], imported: false, activity: [], directory,
-      roles: [{ ...me, roles: ["Admin"], teams: [], v1Admin: true }], teams: [{ code: "CSM", name: "Customer Success" }, { code: "MPS", name: "Managed Payroll" }],
+      // Mirrors how cbasis actually holds it: Admin inherited from v1, plus the
+      // System admin row, so the dry run exercises the view-as path.
+      roles: [{ ...me, roles: ["Admin", "System admin"], teams: [], v1Admin: true }], teams: [{ code: "CSM", name: "Customer Success" }, { code: "MPS", name: "Managed Payroll" }],
       cycles: [CYCLE], checkFile: { version: CHECK_VERSION, file: "sprout-app-security-check.md", updatedOn: "", by: "" }, settings: { reportIds: "grove" } },
     save: Object.fromEntries(Object.keys(writes).map(k => [k, async (...a) => {
       console.log("[grove-dry] " + k + " " + JSON.stringify(a));

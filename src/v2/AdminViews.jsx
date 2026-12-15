@@ -4,11 +4,12 @@ import { TODAY, IMPORT_ROWS, fmtDate, isUnconfirmed, emailOf, REPORT_ID_MODES, n
 import { Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Tabs, Banner, Table, Row, td, AppId, PriorityBadge, useUnsaved } from "./ui.jsx";
 import { ChangeLog } from "./OwnerViews.jsx";
 
-const ROLE_TONE = { SecOps: "info", "Team lead": "success", Admin: "neutral" };
+const ROLE_TONE = { SecOps: "info", "Team lead": "success", Admin: "neutral", "System admin": "accent" };
 const ROLE_CAN = {
   SecOps: "Sets priority, reviews reports, records decisions, verifies fixes, decides the DPO (privacy) findings, manages cycles and the check file.",
   "Team lead": "Sees and edits every app in their team, including findings; can change who owns an app.",
   Admin: "Manages users, teams, cycles, the check file and imports. Can read reports and findings, but not change them.",
+  "System admin": "Everything an Admin can do, and can look through any other role to see Grove as they see it. Only a System admin can give or take away this role.",
 };
 
 // Admin screen (PRD §5). Admin manages everything here; SecOps can manage cycles and the check file and read the rest.
@@ -41,9 +42,10 @@ function allUsers(ctx) {
   const named = [...new Set(ctx.apps.flatMap(a => [a.owner, a.backup]))].filter(n => n && !/@/.test(n) && !/^not (stated|confirmed)/i.test(n) && !ctx.roles.some(r => r.name === n));
   return [...ctx.roles, ...named.sort().map(n => ({ name: n, email: emailOf(n), roles: [], teams: [] }))];
 }
-const ROLES = ["SecOps", "Team lead", "Admin"];
-const Tick = ({ on, label, onClick }) => (
-  <button aria-pressed={on} onClick={onClick} style={{ fontFamily: FF, fontSize: 12, fontWeight: on ? 600 : 400, padding: "4px 10px", marginRight: 4, marginBottom: 4, borderRadius: DS.radius.full, cursor: "pointer", transition: "all 0.15s",
+const ROLES = ["SecOps", "Team lead", "Admin", "System admin"];
+const Tick = ({ on, label, onClick, disabled }) => (
+  <button aria-pressed={on} disabled={disabled} title={disabled ? "Only a System admin can change this role" : undefined}
+    onClick={disabled ? undefined : onClick} style={{ fontFamily: FF, fontSize: 12, fontWeight: on ? 600 : 400, padding: "4px 10px", marginRight: 4, marginBottom: 4, borderRadius: DS.radius.full, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.55 : 1, transition: "all 0.15s",
     border: `1px solid ${on ? C.kangkong500 : C.mushroom300}`, background: on ? C.kangkong50 : C.white, color: on ? C.kangkong700 : C.mushroom700 }}>{on ? "✓ " : ""}{label}</button>
 );
 // Pick any number of roles and, for a team lead, any number of teams.
@@ -52,7 +54,11 @@ function RolePicker({ ctx, value, onChange }) {
   const teams = ctx.teams.filter(t => !t.disabled || value.teams.includes(t.code)).map(t => t.code);
   return (
     <div>
-      <div>{ROLES.map(r => <Tick key={r} label={r} on={value.roles.includes(r)} onClick={() => onChange({ ...value, roles: flip(value.roles, r) })} />)}</div>
+      {/* System admin is only offered to a System admin. An ordinary Admin
+          never sees the tick, and the database refuses the write anyway. */}
+      <div>{ROLES.filter(r => r !== "System admin" || ctx.isSysAdmin || value.roles.includes(r))
+        .map(r => <Tick key={r} label={r} disabled={r === "System admin" && !ctx.isSysAdmin}
+          on={value.roles.includes(r)} onClick={() => onChange({ ...value, roles: flip(value.roles, r) })} />)}</div>
       {value.roles.includes("Team lead") && <div style={{ marginTop: 4 }}><Label>Leads these teams</Label>
         {teams.map(t => <Tick key={t} label={t} on={value.teams.includes(t)} onClick={() => onChange({ ...value, teams: flip(value.teams, t) })} />)}</div>}
     </div>
