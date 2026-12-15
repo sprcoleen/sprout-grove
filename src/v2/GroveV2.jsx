@@ -446,7 +446,10 @@ if (frozen(a)) return denyFrozen(a);
       <Motion />
       <GroveBackground />
       <header style={{ position: "sticky", top: 0, zIndex: 30, color: C.white, boxShadow: DS.shadow.md,
-        background: `linear-gradient(135deg, ${C.kangkong700} 0%, ${C.kangkong600} 48%, ${C.kangkong500} 100%)` }}>
+        // One flat green across the whole header — the same kangkong600 the
+        // sprout in the logo is drawn in. No gradient, and no darker band
+        // behind the menu: the active item's own highlight does that work.
+        background: C.kangkong600 }}>
         {/* Full width, not the centred 1252 column the page content uses: the
             brand belongs in the corner of the window, not indented to meet a
             table edge. */}
@@ -473,7 +476,7 @@ if (frozen(a)) return denyFrozen(a);
             <div><div style={{ fontSize: 13, fontWeight: 600, color: C.white }}>{me.name}</div><div style={{ fontSize: 11, color: C.kangkong200 }}>{me.title}</div></div>
           </div>
         </div>
-        <nav aria-label="Main" style={{ background: "rgba(0,0,0,0.14)" }}>
+        <nav aria-label="Main">
           {/* The menu sits in the same centred column as the page content, so
               it lines up with the cards and tables below rather than with the
               brand. The brand stays out at the window's edge. */}

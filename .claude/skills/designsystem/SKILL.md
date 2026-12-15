@@ -144,9 +144,15 @@ unknown ones. Never assign a team colour by hand.
 
 ### Header and menu (v2)
 
-The header is a green gradient (`kangkong700 → 600 → 500`) carrying white text, with the logo
-inverted — white tile, `kangkong600` sprout. On it, muted text is `kangkong200` and chrome is
-`rgba(255,255,255,…)`, never a mushroom token, which has no contrast against green.
+The header is one flat `kangkong600` — the same green the sprout in the logo is drawn in — across
+both rows. No gradient, and no darker band behind the menu: the active item's own highlight
+separates the rows. The logo is inverted, a white tile with a `kangkong600` sprout. On the green,
+muted text is `kangkong200` and chrome is `rgba(255,255,255,…)`, never a mushroom token, which has
+no contrast there.
+
+The brand sits full width at 24px, in the window's corner. The menu sits in the centred 1252
+column (`padding: 0 28px`) so it lines up with the cards and tables below. The two rows do not
+share a left edge — that is deliberate.
 
 The menu is grouped: **Your work** (myapps, queue, findings, dpo) · **The register** (register,
 approved, dashboard) · **Manage** (admin), with `guide` pushed to the right as help. The map is
