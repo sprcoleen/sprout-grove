@@ -168,7 +168,8 @@ function Overview({ ctx, app, setTab, editing, setEditing }) {
         </div>
       )}
 
-      {lastDecision && (!ctx.isSecops || ctx.frozen(app)) && (
+      {/* The reason can describe the weak spot, so it is shown only to people who can see the app's findings (PRD §5.4, §6). */}
+      {lastDecision && detail && (!ctx.isSecops || ctx.frozen(app)) && (
         <Card><H2>Latest SecOps decision</H2><ReviewBadge s={lastDecision.status} />
           <p style={{ fontSize: 13, margin: "8px 0 4px", lineHeight: 1.5 }}>{lastDecision.reason}</p><Muted style={{ fontSize: 12 }}>{lastDecision.by} · {fmtDate(lastDecision.date)} · {lastDecision.scRun ? `based on the self-check run ${fmtDate(lastDecision.scRun)}` : "no self-check on file at the time"}</Muted></Card>
       )}

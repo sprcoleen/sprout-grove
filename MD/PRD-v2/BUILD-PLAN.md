@@ -1,0 +1,93 @@
+# Grove v2: build plan
+
+Part of the [Grove v2 PRD](PRD-v2.md) (its §10). Section numbers such as §9 refer to the PRD; question numbers such as #16 refer to [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md).
+
+Last updated 2026-12-14.
+
+## Where things stand
+
+- **Phase 0, the prototype, is built** in `src/v2/` on made-up data, on the local branch `reimagine/grove-v2`. Nothing is pushed and nothing real exists yet: no tables, no sign-in, no upload.
+- **The product model is settled** as far as the product owner can settle it. Five questions wait on other people (#2, #3, #9, #15, #16).
+- **Phase 0 is not closed.** Its exit is a walkthrough with SecOps, which has not happened.
+
+## Decided for Phase 1 (product owner, 14 Dec 2026)
+
+- **Work stays local.** Nothing is pushed; SecOps sees the prototype by screen-share.
+- **The live Supabase database is used**, with the new `reg_` tables beside the v1 ones, and the same Google sign-in and users as Grove v1.
+- **Grove v1 must not break.** The rules that keep it safe:
+  1. v2 migrations only add objects whose names start with `reg_`. They never alter, drop or write to a v1 table, and never replace a v1 function.
+  2. v2 only *reads* one v1 table, `profiles` (names, and `is_admin` so today's Grove admins are Admins in v2). v2 never creates or updates a profile row; v1 keeps doing that.
+  3. v2 code lives in `src/v2/` and is reached only through `?v=2`. The one v1 file touched is `src/main.jsx`, which picks which app to show.
+  4. Each migration runs in one transaction, can be run twice, and has a rollback file that removes only what it made.
+  5. Nothing is pushed, so production code does not change until cutover.
+
+## Phase 1 progress
+
+| Piece | State |
+|---|---|
+| Migration `supabase/migrations/27-reg-phase1.sql`: teams, users, roles, apps, cycles, settings, change record, with access rules | Written. Tested in a throwaway in-memory database (34 checks: who can read and change what, frozen teams, disabled users, team moves, the change record, v1 untouched, rollback). **Run on the live database on 14 Dec 2026.** Checked afterwards: the seven `reg_` tables exist with row security on, 15 `reg_` functions, 18 policies, nothing granted to signed-out visitors. v1 counted the same before and after: 11 tables, 40 policies, 4 functions, 97 profiles, 3 admins. |
+| Migration `supabase/migrations/28-reg-team-id-guard.sql`: team IDs can no longer be used up from a browser, and a number an imported app already has is skipped (QA bugs 008 and 009) | Written by the QA agent, 16 checks in the throwaway database. **Run on the live database on 14 Dec 2026** and checked afterwards; v1 counted the same before and after. Rollback: `supabase/tools/28-reg-team-id-guard-rollback.sql` |
+| Team ID width | `supabase/migrations/29-reg-team-id-width.sql` (rollback in `supabase/tools/`) | 17 checks in the throwaway database. **Run on the live database on 14 Dec 2026** and checked afterwards; v1 counted the same before and after. New IDs keep the team's width (`TC-040` → `TC-041`) and number 100 is no longer cut short (BUG-013, BUG-015) |
+| QA agent `.claude/agents/qa.md`, bug log `qa/BUGS.md`, database tests `node qa/db/run.mjs` | First run 14 Dec 2026: 14 bugs logged. After the follow-up the same day: 15 logged, 15 fixed |
+| Rollback `supabase/tools/27-reg-phase1-rollback.sql` | Written and tested the same way |
+| Live mode at `?v=2&live=1`: real Google sign-in, reads the `reg_` tables | Built. Sign-in screen checked. Not yet checked with a real sign-in: nobody has signed in to live mode since the tables were made |
+| Prototype at `?v=2` on made-up data | Unchanged, still works |
+| Saving from live mode: register an app, edit details, team moves, Admin users, teams, cycles and the report-ID setting | Built. The screen updates at once, the change is sent to the database, then everything is read back; if the database refuses, a "Not saved" message shows and the screen is put back. Tested two ways: the statements against the access rules in a throwaway database (22 checks), and the screens in a dry-run that sends nothing (`?v=2&live=dry`, development only). **Not yet tried with a real sign-in against the live database.** |
+| Self-checks, findings, review decisions, the check file version and the import, in live mode | Not live. The buttons answer "This part isn't live yet". |
+| Import from Grove Lite | Waiting on the export sample |
+| Self-checks, findings, decisions tables | Phase 2 and 3 |
+
+Things to know about the migration:
+
+- **Grove IDs can skip a number.** A registration the database refuses still uses up its number. IDs are never reused, so this is harmless.
+- **Admins.** Anyone who is an admin in Grove v1 is an Admin in v2. More can be added in v2 without touching v1.
+- **SecOps and team leads start empty.** An Admin adds them once the names are known (#3).
+- **Everyone gets "My apps" in live mode**, whatever roles they hold, because anyone can own an app.
+- **People are picked from Grove's existing users** (everyone who has signed in to Grove v1). Someone who has never signed in can still be given a role by email on the Users tab.
+- **A v1 admin cannot be un-made an Admin in v2.** It comes from v1 and is changed there.
+- **Nobody can change their own roles**, including adding themselves as a team lead. Another Admin has to.
+- **Priority at registration is worked out in the browser** from the answers, and the database accepts it. Someone bypassing the screens could register with a lower priority; SecOps can correct it. To do: work it out in the database.
+- **Names in the change record are sign-in emails** in live mode, not display names yet.
+- **Sign-in redirect.** Live mode sends Google back to `/?v=2&live=1`. If Supabase's allowed redirect list doesn't cover that address, sign-in will land on v1 instead; adding the address in the Supabase dashboard fixes it.
+
+## What comes next
+
+In order. Steps 1 and 2 can run at the same time; step 3 can start before they finish.
+
+| # | Step | Who | Done when |
+|---|---|---|---|
+| 1 | **Walk SecOps through the prototype**, and Legal for the privacy part. Ask #15 (check file says Grove ID), #16 (Legal's sign-off; DPO notes as critical), #9 (GitHub organization and hosting), and tell them findings will be restricted (#4). | Product owner, SecOps, Legal | SecOps agrees the model; #15 and #16 have answers |
+| 2 | **Get the real inputs.** A sample export from Grove Lite (register, self-checks, findings, decisions), the list of SecOps and team lead names (#3), and a cutover window agreed with Grove Lite's owner (#2). | Product owner, Grove Lite's owner | The export sample and the names are in hand |
+| 3 | **Phase 1 groundwork that needs no answers.** Write the `reg_` table migrations and access rules from §9. Lift sign-in out of the v1 `App.jsx` so v2 can use it. Replace the prototype's made-up data with a data layer that reads the tables. | Build | The prototype runs on real tables in a test database, with real sign-in |
+| 4 | **Rehearse the import** with the export sample, following [MOVE-FROM-GROVE-LITE.md](MOVE-FROM-GROVE-LITE.md) steps 4 and 5. | Build, SecOps | Counts match Grove Lite and ten apps check out by hand |
+| 5 | **Phase 1 to Phase 4**, as in the table below. | Build | Each phase's "done when" |
+| 6 | **Cutover**, steps 6 to 8 of the move plan. | Everyone | Grove Lite is read-only and owners use Grove |
+
+## Build approach
+
+- **Frontend:** React + Vite, same repo, same Sprout design tokens. v2 is written as **separate modules** under `src/v2/` (views, components, `lib/`), not added to the 11,000-line `App.jsx`. Auth bootstrap and tokens are lifted out of `App.jsx` and shared.
+- **Backend:** same Supabase project, new `reg_` tables via numbered migrations (run by hand in the SQL editor, as today).
+- **Hosting:** same Vercel project. v2 is developed behind a route (`?v=2`) on this branch and replaces v1 on cut-over; v1 stays reachable read-only at a secondary path for reference.
+- **Carried-over constraints:** no direct `localStorage`/`sessionStorage`; SVG flags only; `country` immutable; permission check before every mutation and in RLS; no secrets in git.
+
+## Phases
+
+
+| Phase | Delivers | Done when |
+|---|---|---|
+| **0 — Prototype** | Clickable prototype on mock data, all four roles: My apps, Dashboard, Register, App page, upload with preview, Review queue, Findings, DPO view, Admin, Approved list, Guide. **Built** in `src/v2/` | Product owner and SecOps have walked through it and agreed the model |
+| **1 — Register** | `reg_` tables + RLS, roles, sheet import, My apps, Apps list, app page and edit form, Register an app, team moves, Approved list | Owners can keep rows current in Grove instead of the sheet |
+| **2 — Self-check** | Check download + prefilled prompt, upload, preview before saving, server-side ingest, findings with reference fix-by dates, app status, owner status updates, upload log | A real v1.3 report uploads and renders correctly; a bad one is rejected with a clear reason |
+| **3 — Review** | Review queue, confirm fix-by, decisions, verify / accept risk, DPO view and decisions, URGENT handling, Dashboard | SecOps can run a whole revalidation cycle without the sheet or Grove Lite |
+| **4 — Cut-over** | Notifications, cycles, Guide, Grove's own self-check, v1 retired to read-only | Grove is on its own approved list |
+
+## To do
+
+Items agreed but not yet built or scheduled.
+
+
+| When | Item |
+|---|---|
+| Before Phase 2 | In the upload preview, let the owner or SecOps say "these are different findings" when Grove has matched a reworded finding wrongly (§13 #18) |
+| Phase 1 | Admin screen for the public-holiday list, with Thailand's holidays beside the Philippines' (§13 #10) |
+| Phase 1 | Enforce in the database what the prototype only shows: disabled users refused, frozen apps read-only, Admin read-only on findings |

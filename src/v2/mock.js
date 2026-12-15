@@ -50,9 +50,13 @@ export function suggestPriority(f) {
 // Every app has a permanent Grove ID that never changes and is never reused; the team ID is the label that follows the app's team.
 export const nextGid = (apps) => `GRV-${String(Math.max(0, ...apps.map(a => parseInt((a.gid || "GRV-0").split("-")[1], 10))) + 1).padStart(4, "0")}`;
 // The next free ID for a team. Numbers are never reused, including ones an app left behind when it moved teams.
-export function nextAppId(apps, team) {
+// The same rule as the database (reg_next_team_id, migration 29): the number is padded to the widest one the team has or had,
+// never less than two digits. In live mode `teams` carries the database's own counter (nextNum), so the ID shown is the one it will issue.
+export function nextAppId(apps, team, teams) {
   const used = apps.flatMap(a => [a.id, ...(a.formerIds || [])]).filter(id => id.startsWith(team + "-")).map(id => id.split("-")[1]);
-  const n = Math.max(0, ...used.map(x => parseInt(x, 10))) + 1;
+  const taken = new Set(used.map(x => parseInt(x, 10)));
+  let n = teams?.find(t => t.code === team)?.nextNum || Math.max(0, ...taken) + 1;
+  while (taken.has(n)) n++;
   return `${team}-${String(n).padStart(Math.max(2, ...used.map(x => x.length)), "0")}`;
 }
 export const PRIORITIES = ["Critical", "High", "Standard", "Retire / confirm"];

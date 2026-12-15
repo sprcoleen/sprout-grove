@@ -2,13 +2,14 @@
 
 **Product:** Grove — Sprout's register and approved list of team-built apps
 **Owner:** Belle Asis · Sprout Product Team
-**Status:** Draft for review — nothing built yet
+**Status:** Draft for review. Prototype built on made-up data (Phase 0); nothing real is built yet
 **Branch:** `reimagine/grove-v2` (local only, not pushed)
 **Drafted:** 2026-12-14 · **Revised:** 2026-12-14 (aligned to Grove Lite, see §1.1; two IDs, team moves and open fields, see §3.1; DPO merged into SecOps, comments, repeat uploads and findings added by SecOps, see §3.2–3.3)
 **Source material:** *Sprout App Security Self-Check* v1.3 (Technology Operations / SecOps); the *Team-built app register* Google Sheet (tabs: Start here, Register, Summary, Security checks, Findings, Ingest log); and **Grove Lite**, the Apps Script web app that now runs the register
+**Related files:** [README.md](README.md) lists everything in this folder
 **Prototype:** `src/v2/`, served at `?v=2` on made-up data
 
-> This replaces the product model in [PRD.md](PRD.md). That file still describes
+> This replaces the product model in [PRD.md](../PRD.md). That file still describes
 > what is live on `master` and stays as reference until v2 ships.
 
 ---
@@ -114,7 +115,7 @@ the v1 `profiles` flags are not touched.
 | Field | Set by | Values |
 |---|---|---|
 | **Grove ID** | Grove, on creation | `GRV-<nnnn>` e.g. `GRV-0042`, counting up across all teams. **Permanent**: never changes, never reused, never editable. Everything about the app (self-checks, findings, decisions, activity, links) hangs off this |
-| **Team ID** | Grove, on creation and on a team move | `<TEAM>-<nn>` e.g. `CSM-07`, `TC-014`. The label people say and search for. Changes automatically when the app moves team; earlier ones are kept as "formerly" and never reused |
+| **Team ID** | Grove, on creation and on a team move | `<TEAM>-<nn>` e.g. `CSM-07`, `TC-014`. The label people say and search for. The number is padded to the widest one the team already has, never less than two digits (after `TC-040` comes `TC-041`; after `CSM-07`, `CSM-08`). Changes automatically when the app moves team; earlier ones are kept as "formerly" and never reused |
 | **App** | Anyone signed in | Name |
 | **Team** | Anyone signed in | From the team list. Changing it is a team move (below) |
 | **What it does** | Anyone signed in | One line |
@@ -416,7 +417,7 @@ built.
 | **Apps** | Everyone | §5.1 |
 | **App page** | Everyone (detail by role, §6) | §5.4 |
 | **Approved list** | Everyone | §4.7 |
-| **Review queue** | SecOps, Admin | §4.5 |
+| **Review queue** | SecOps, Admin (Admin reads it; only SecOps decides) | §4.5 |
 | **Findings** | SecOps; team leads for their team; owners for their own apps | §5.2; one finding opens §5.3 |
 | **DPO** | SecOps | §4.6 |
 | **Guide** | Everyone | What a team-built app is, what priority means, how to run the self-check, what each review status means, what the results mean, the SLA table |
@@ -622,54 +623,10 @@ that is easier. v1 `projects` rows are not migrated.
 
 ## 10. Build approach
 
-- **Frontend:** React + Vite, same repo, same Sprout design tokens. v2 is written as **separate modules** under `src/v2/` (views, components, `lib/`), not added to the 11,000-line `App.jsx`. Auth bootstrap and tokens are lifted out of `App.jsx` and shared.
-- **Backend:** same Supabase project, new `reg_` tables via numbered migrations (run by hand in the SQL editor, as today).
-- **Hosting:** same Vercel project. v2 is developed behind a route (`?v=2`) on this branch and replaces v1 on cut-over; v1 stays reachable read-only at a secondary path for reference.
-- **Carried-over constraints:** no direct `localStorage`/`sessionStorage`; SVG flags only; `country` immutable; permission check before every mutation and in RLS; no secrets in git.
+Moved to its own files so the PRD stays about the product:
 
-### To do
-
-| When | Item |
-|---|---|
-| Before Phase 2 | In the upload preview, let the owner or SecOps say "these are different findings" when Grove has matched a reworded finding wrongly (§13 #18) |
-| Phase 1 | Admin screen for the public-holiday list, with Thailand's holidays beside the Philippines' (§13 #10) |
-| Phase 1 | Enforce in the database what the prototype only shows: disabled users refused, frozen apps read-only, Admin read-only on findings |
-
-### 10.1 Moving from Grove Lite
-
-Grove takes over as soon as it is ready and then replaces Grove Lite. The move is a one-time import, rehearsed first.
-
-| Step | What happens | Who |
-|---|---|---|
-| 1. Agree the date | Pick a cutover day with Grove Lite's owner and SecOps. Avoid the last week of a review window. | Product owner |
-| 2. List what moves | The register rows, every self-check report (the files and their results), every finding with its number, status, fix-by date and comments, and every review decision. | Product, SecOps |
-| 3. Users and roles | Build the user list from the owners and backups on the register, plus the SecOps and team lead names. Admin enters roles on the Users tab. | Admin |
-| 4. Map the fields | Each Grove Lite column to a Grove field. Every app gets a Grove ID; its team ID and its finding numbers are kept as they are. "Excluded" becomes "Fixes required". | Build |
-| 5. Rehearse | Import a copy into a test database. Compare counts with Grove Lite (apps, reports, findings, open findings per app) and spot-check ten apps by hand. Fix the mapping and repeat until the counts match. | Build, SecOps |
-| 6. Freeze Grove Lite | On cutover day, stop edits and uploads in Grove Lite and tell owners. | Grove Lite's owner |
-| 7. Import and check | Run the real import, repeat the count comparison, and have SecOps confirm their open queue looks the same. | Build, SecOps |
-| 8. Switch over | Point the check file and the links to Grove. Keep Grove Lite read-only as the archive and as the way back. | SecOps |
-
-Rules for the import:
-
-- **Nothing is retyped.** The import reads Grove Lite's data as exported; it does not change Grove Lite or the sheet.
-- **Safety switch for cutover.** If owners struggle with the Grove ID after the move, Admin can set reports to accept *Grove ID or team ID* (§4.2) without a code change.
-- **Earlier reports keep their team ID.** Reports made under Grove Lite are named by team ID and are imported as they are. Each app records the day it was moved (`ported_on`); after that day its new reports must use the Grove ID.
-- **Deadlines carry over as they are.** A fix-by date SecOps already confirmed stays confirmed, including mid-cycle.
-- **Rows that don't fit are listed, not dropped.** An app with no owner, an unknown team or a finding with no app goes on an exceptions list for SecOps to settle before cutover.
-- **Way back.** If the checks in step 7 fail, Grove Lite is unfrozen and the import is repeated another day.
-
-Still to settle for the import: whether report files are copied into Grove's own storage or left in the Drive folder and linked; how long Grove Lite stays readable afterwards; and who can export from Grove Lite (the Drive connector reads only the first rows of each tab, so the export has to be done by its owner).
-
-### Phases
-
-| Phase | Delivers | Done when |
-|---|---|---|
-| **0 — Prototype** | Clickable prototype on mock data, all four roles: My apps, Dashboard, Register, App page, upload with preview, Review queue, Findings, DPO view, Admin, Approved list, Guide. **Built** in `src/v2/` | Product owner and SecOps have walked through it and agreed the model |
-| **1 — Register** | `reg_` tables + RLS, roles, sheet import, My apps, Apps list, app page and edit form, Register an app, team moves, Approved list | Owners can keep rows current in Grove instead of the sheet |
-| **2 — Self-check** | Check download + prefilled prompt, upload, preview before saving, server-side ingest, findings with reference fix-by dates, app status, owner status updates, upload log | A real v1.3 report uploads and renders correctly; a bad one is rejected with a clear reason |
-| **3 — Review** | Review queue, confirm fix-by, decisions, verify / accept risk, DPO view and decisions, URGENT handling, Dashboard | SecOps can run a whole revalidation cycle without the sheet or Grove Lite |
-| **4 — Cut-over** | Notifications, cycles, Guide, Grove's own self-check, v1 retired to read-only | Grove is on its own approved list |
+- [BUILD-PLAN.md](BUILD-PLAN.md): how v2 is built, the phases, the to-do list and what comes next.
+- **10.1 Moving from Grove Lite:** [MOVE-FROM-GROVE-LITE.md](MOVE-FROM-GROVE-LITE.md).
 
 ---
 
@@ -706,34 +663,8 @@ Still to settle for the import: whether report files are copied into Grove's own
 
 ---
 
+---
+
 ## 13. Open questions
 
-Decisions the PRD assumes but that need a yes from the product owner, SecOps or
-the DPO before Phase 1.
-
-| # | Question | Assumed here |
-|---|---|---|
-| 1 | ~~When does v2 take over?~~ **Decided:** as soon as Grove is ready, not tied to a cycle boundary. The move from Grove Lite follows the plan in §10.1. | — |
-| 2 | ~~Replace Grove Lite or run beside it?~~ **Decided:** v2 replaces Grove Lite. Still open: Grove Lite's owner has to agree the cutover date. | Agree the date during step 1 of §10.1 |
-| 3 | Who holds the SecOps and team-lead roles by name? **Deferred:** supplied once the real user data is available (step 3 of §10.1). | Admin enters them on the Users tab before cutover |
-| 4 | ~~Who can see findings?~~ **Decided:** restricted (see #5). SecOps should be told before launch, because Grove Lite shows them to all staff today. | — |
-| 5 | ~~Who sees the register and findings?~~ **Decided:** everyone sees the full register. Finding detail is for SecOps and Admin (all apps), team leads (their teams' apps) and the owner and backup (their own apps). | — |
-| 6 | ~~Idea backlog (Seeds)?~~ **Decided:** retired. | — |
-| 7 | ~~What do new apps need before first use?~~ **Decided:** register it. Critical and High apps must run the check before go-live; every other app may run it. | — |
-| 8 | ~~Garden vocabulary?~~ **Decided:** dropped. Direct words everywhere (owner, team lead, SecOps, Admin). The product name is **Grove | Team-Built Apps**. | — |
-| 9 | Is `sprcoleen` a Sprout-owned GitHub organization, and is hosting on the Sprout Vercel team? **Not known yet; to be confirmed.** | Until confirmed, Grove's own check (§8) would flag either as Fix-by |
-| 10 | ~~Public holidays in deadlines?~~ **Decided:** deadlines stay Monday to Friday. Grove shows a note when public holidays fall before a fix-by date, so SecOps can adjust the date by hand; it never moves a date itself. Admin keeps the holiday list (PH; TH to be added). | — |
-| 11 | ~~Team leads see their team's findings?~~ **Decided:** yes. | — |
-| 12 | ~~Layout?~~ **Decided:** top bar, as in Grove Lite, with the menu as tabs under it. | — |
-| 13 | ~~Priority rule on registration?~~ **Decided:** use the rule in §3.1 until Grove Lite's owner confirms theirs. | — |
-| 14 | ~~Notify or approve on a team move?~~ **Decided:** neither. The move is recorded in the change record. | — |
-| 15 | ~~Which ID do reports use?~~ **Decided:** the Grove ID. Once an app is in Grove, a report must use its Grove ID in the file name and inside the report. A team ID is accepted only on a report run before the app was moved from Grove Lite, so its earlier reports and any check already under way still come in. Admin can switch to team ID only, or to both, as a safety setting (§4.2). Still open: SecOps to update the check file (v1.4) to say Grove ID. | Until v1.4, the prompt Grove gives the owner already carries the Grove ID |
-| 16 | **Waiting on Legal and SecOps (product owner, 14 Dec 2026).** Two questions. (a) For Legal: must Legal's own sign-off on a privacy finding be recorded in Grove, or is it enough that SecOps consulted them? The three ways to handle it are in §4.6. (b) For SecOps: should a DPO finding that is only a *Note* really carry a critical "immediately" deadline? | (a) Option B, *Legal consulted*, is built and in force until Legal answers. (b) Yes, as the product owner decided |
-| 17 | ~~Corrections to the personal data map?~~ **Decided:** the map stays locked; SecOps adds dated corrections beside it (built). | — |
-| 18 | ~~Let someone split wrongly matched findings?~~ **Decided:** yes, before Phase 2. On the to-do list (§10). | — |
-| 19 | ~~Upload limit; decision's report?~~ **Decided:** no limit for now. Each review decision records the self-check it was based on (built). | — |
-| 20 | ~~Hand-added findings?~~ **Decided:** any SecOps person can edit a finding SecOps added by hand, and an open hand-added Blocker sets the app to "Act now" even with no self-check (built). | — |
-| 21 | ~~Can one person lead more than one team, or hold two roles?~~ **Decided:** yes to both (§2, §5.5). | — |
-| 22 | ~~Disable an ordinary user?~~ **Decided:** yes; their apps are flagged to the team lead as needing an owner. | — |
-| 23 | ~~Disabled teams?~~ **Decided:** not offered for new or moved apps; existing apps are frozen but stay listed and counted, tagged "Frozen", and nothing pauses. | — |
-| 24 | ~~Warn before leaving unsaved changes?~~ **Decided:** yes (§6). | — |
+Kept in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md), split into what is still open and what has been decided. Question numbers (#1 to #24) are unchanged, so references such as "§13 #16" still point to the same question.

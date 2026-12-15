@@ -37,7 +37,7 @@ function Pills({ options, value, onChange, multi }) {
 // Register an app — one form, modelled on Grove Lite. The ID and priority are set for the person.
 export function RegisterApp({ ctx }) {
   const teams = ctx.teams.filter(t => !t.disabled).map(t => t.code);
-  const [f, setF] = useState({ name: "", team: teams.includes(ctx.me.team) ? ctx.me.team : "", owner: ctx.me.name, ownerEmail: emailOf(ctx.me.name), backupEmail: "",
+  const [f, setF] = useState({ name: "", team: teams.includes(ctx.me.team) ? ctx.me.team : "", owner: ctx.me.name, ownerEmail: ctx.me.email || emailOf(ctx.me.name), backupEmail: "",
     inUse: "", usedBy: "", runs: "", link: "", backend: "", data: [], ai: "", connects: "" });
   const [tried, setTried] = useState(false);
   useUnsaved(ctx, !!(f.name.trim() || f.backupEmail.trim() || f.link.trim() || f.connects.trim() || REG_FORM.some(q => q.multi ? f[q.key].length : f[q.key])));

@@ -95,6 +95,8 @@ const F = ({ label, hint, wide, children }) => <div style={wide ? { gridColumn: 
 
 export function AnswersTab({ ctx, app, onDone }) {
   const can = ctx.canEdit(app);
+  // The link is hidden from people who can't see the app's findings while its status is Act now (PRD §5.4), here as on the facts grid.
+  const hideLink = !!app.link && !ctx.canDetail(app) && ctx.statusOf(app).key === "act";
   const inc = incompleteFields(app).map(f => f.key);
   const short = app.priority === "Standard" || app.priority === "Retire / confirm";
   // Nothing is saved until Save is clicked. Cancel throws the changes away.
@@ -120,7 +122,8 @@ export function AnswersTab({ ctx, app, onDone }) {
   );
   const field = (key) => { const f = FIELDS.find(x => x.key === key); return (
     <F key={key} label={f.label} hint={f.hint}>
-      {f.text ? <Input value={d[key]} disabled={!can} onChange={set(key)} /> : <Select value={d[key]} options={f.options} warn={inc.includes(key) && d[key] === app[key]} disabled={!can} onChange={set(key)} />}
+      {key === "link" && hideLink ? <Muted style={{ fontSize: 12, display: "block", padding: "8px 0" }}>Hidden while its data may be reachable without sign-in</Muted>
+        : f.text ? <Input value={d[key]} disabled={!can} onChange={set(key)} /> : <Select value={d[key]} options={f.options} warn={inc.includes(key) && d[key] === app[key]} disabled={!can} onChange={set(key)} />}
     </F>); };
   return (
     <>
@@ -141,7 +144,7 @@ export function AnswersTab({ ctx, app, onDone }) {
           <F label="App name"><Input value={d.name} onChange={set("name")} /></F>
           <F label="Team" hint="Moving the app to another team gives it a new team ID. The Grove ID stays."><Select value={d.team} options={ctx.teams.filter(t => !t.disabled || t.code === app.team).map(t => t.code)} onChange={set("team")} />
             {move && <div style={{ marginTop: 8, background: C.mango100, border: `1px solid ${C.mango500}`, borderRadius: DS.radius.md, padding: "10px 12px", fontSize: 13, lineHeight: 1.5 }}>
-              Saving will move this app to <b>{move}</b>. The team ID changes from <b>{app.id}</b> to <b>{nextAppId(ctx.apps, move)}</b>. The Grove ID <b>{app.gid}</b> stays, so its self-checks and findings stay with it. The {move} team lead takes over.</div>}</F>
+              Saving will move this app to <b>{move}</b>. The team ID changes from <b>{app.id}</b> to <b>{nextAppId(ctx.apps, move, ctx.teams)}</b>. The Grove ID <b>{app.gid}</b> stays, so its self-checks and findings stay with it. The {move} team lead takes over.</div>}</F>
           <F wide label="What it does"><Input value={d.purpose} onChange={set("purpose")} placeholder="One line on what the app is for" /></F>
         </Section>
         <Section title="Owner and backup">
@@ -321,7 +324,7 @@ function Comment({ ctx, f, n, i }) {
   const [draft, setDraft] = useState(null);
   const [asking, setAsking] = useState(false);
   const link = (color) => ({ fontSize: 12, fontWeight: 600, color, cursor: "pointer" });
-  const mine = !n.auto && n.by === ctx.me.name && ctx.canDetail(ctx.appById(f.appId)) && !ctx.frozen(ctx.appById(f.appId));
+  const mine = !n.auto && n.by === ctx.me.name && ctx.canWork(ctx.appById(f.appId));
   const save = () => ctx.actions.editNote(f, i, draft) && setDraft(null);
   return (
     <div style={{ padding: "8px 0", borderTop: `1px solid ${C.mushroom100}`, fontFamily: FF }}>
@@ -390,9 +393,9 @@ export function FindingCard({ ctx, f, showApp, page }) {
   const needLegal = dd === "Cleared" && dd !== f.dpoDecision;   // clearing a DPO finding needs Legal to have been consulted
   const legalMissing = needLegal && !(legalOk && legalName.trim());
   useUnsaved(ctx, dirty || !!note.trim());
-  const saveF = () => { if (st !== f.status) ctx.actions.setFindingStatus(f, st); if (dd !== f.dpoDecision && !ctx.actions.setDpoDecision(f, dd, legalOk ? legalName : "")) return; setLegalOk(false); setLegalName(""); ctx.say("Changes saved."); };
+  const saveF = () => { if (st !== f.status && !ctx.actions.setFindingStatus(f, st)) return; if (dd !== f.dpoDecision && !ctx.actions.setDpoDecision(f, dd, legalOk ? legalName : "")) return; setLegalOk(false); setLegalName(""); ctx.say("Changes saved."); };
   const app = ctx.appById(f.appId);
-  const can = ctx.canEdit(app);
+  const can = ctx.canWork(app);   // owner, backup, team lead or SecOps, and the app is not frozen. Admin only reads.
   const sec = ctx.isSecops && !ctx.frozen(app);   // SecOps controls are off while the app is frozen
   const options = ctx.isSecops ? SECOPS_STATUSES : OWNER_STATUSES;
   const closed = !isOpen(f);

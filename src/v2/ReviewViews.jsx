@@ -29,7 +29,8 @@ export function ReviewQueue({ ctx }) {
   );
   return (
     <>
-      <H1 sub="Reports waiting for a decision, most urgent first. The verdict shown is the self-check's suggestion; you decide.">Review queue</H1>
+      <H1 sub={ctx.isSecops ? "Reports waiting for a decision, most urgent first. The verdict shown is the self-check's suggestion; you decide."
+        : "Reports waiting for a SecOps decision, most urgent first. You can read the queue; only SecOps decides."}>Review queue</H1>
       {urgent.map(({ a, sc }) => (
         <Banner key={a.id} tone="danger" title={`URGENT · ${a.id} ${a.name}: data reachable without sign-in`}
           right={<button onClick={() => ctx.go("app", { appId: a.id })} style={{ fontFamily: FF, fontSize: 13, fontWeight: 600, background: C.tomato500, color: C.white, border: "none", borderRadius: DS.radius.md, padding: "8px 14px", cursor: "pointer", whiteSpace: "nowrap" }}>Open</button>}>
@@ -46,7 +47,7 @@ export function ReviewQueue({ ctx }) {
       <H2>Waiting for a decision</H2>
       <QueueTable rows={waiting} empty="Nothing is waiting." />
       <H2 style={{ marginTop: 28 }}>Fixes to verify</H2>
-      <Table head={["ID", "App", "Finding", "Result", "Status", "Fix by", "Latest comment"]} empty={toVerify.length ? null : "No fixes are waiting for you."}>
+      <Table head={["ID", "App", "Finding", "Result", "Status", "Fix by", "Latest comment"]} empty={toVerify.length ? null : ctx.isSecops ? "No fixes are waiting for you." : "No fixes are waiting for SecOps."}>
         {toVerify.map(f => (
           <Row key={f.id} onClick={() => ctx.go("finding", { findingId: f.id })}>
             <td style={{ ...td, fontWeight: 700, whiteSpace: "nowrap" }}>{fnum(f)}</td><td style={td}><AppId id={f.appId} /></td><td style={{ ...td, fontWeight: 600 }}>{f.title}</td><td style={td}><ResultBadge r={f.result} /></td>

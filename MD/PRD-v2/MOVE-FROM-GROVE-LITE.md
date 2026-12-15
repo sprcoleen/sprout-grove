@@ -1,0 +1,27 @@
+# Grove v2: moving from Grove Lite
+
+Part of the [Grove v2 PRD](PRD-v2.md) (its §10.1). Section numbers such as §4.2 refer to the PRD.
+
+Grove takes over as soon as it is ready and then replaces Grove Lite. The move is a one-time import, rehearsed first.
+
+| Step | What happens | Who |
+|---|---|---|
+| 1. Agree the date | Pick a cutover day with Grove Lite's owner and SecOps. Avoid the last week of a review window. | Product owner |
+| 2. List what moves | The register rows, every self-check report (the files and their results), every finding with its number, status, fix-by date and comments, and every review decision. | Product, SecOps |
+| 3. Users and roles | Build the user list from the owners and backups on the register, plus the SecOps and team lead names. Admin enters roles on the Users tab. | Admin |
+| 4. Map the fields | Each Grove Lite column to a Grove field. Every app gets a Grove ID; its team ID and its finding numbers are kept as they are. "Excluded" becomes "Fixes required". | Build |
+| 5. Rehearse | Import a copy into a test database. Compare counts with Grove Lite (apps, reports, findings, open findings per app) and spot-check ten apps by hand. Fix the mapping and repeat until the counts match. | Build, SecOps |
+| 6. Freeze Grove Lite | On cutover day, stop edits and uploads in Grove Lite and tell owners. | Grove Lite's owner |
+| 7. Import and check | Run the real import, repeat the count comparison, and have SecOps confirm their open queue looks the same. | Build, SecOps |
+| 8. Switch over | Point the check file and the links to Grove. Keep Grove Lite read-only as the archive and as the way back. | SecOps |
+
+Rules for the import:
+
+- **Nothing is retyped.** The import reads Grove Lite's data as exported; it does not change Grove Lite or the sheet.
+- **Safety switch for cutover.** If owners struggle with the Grove ID after the move, Admin can set reports to accept *Grove ID or team ID* (§4.2) without a code change.
+- **Earlier reports keep their team ID.** Reports made under Grove Lite are named by team ID and are imported as they are. Each app records the day it was moved (`ported_on`); after that day its new reports must use the Grove ID.
+- **Deadlines carry over as they are.** A fix-by date SecOps already confirmed stays confirmed, including mid-cycle.
+- **Rows that don't fit are listed, not dropped.** An app with no owner, an unknown team or a finding with no app goes on an exceptions list for SecOps to settle before cutover.
+- **Way back.** If the checks in step 7 fail, Grove Lite is unfrozen and the import is repeated another day.
+
+Still to settle for the import: whether report files are copied into Grove's own storage or left in the Drive folder and linked; how long Grove Lite stays readable afterwards; and who can export from Grove Lite (the Drive connector reads only the first rows of each tab, so the export has to be done by its owner).

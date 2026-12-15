@@ -38,3 +38,6 @@ dist-ssr
 *.sln
 *.sw?
 .vercel
+
+# Grove Lite export sample — real colleague names, keep out of git
+grove-tools-list.csv

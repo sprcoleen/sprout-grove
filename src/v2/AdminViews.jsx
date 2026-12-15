@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { C, DS, FF } from "./tokens.js";
-import { TODAY, IMPORT_ROWS, fmtDate, isUnconfirmed, emailOf, REPORT_ID_MODES } from "./mock.js";
+import { TODAY, IMPORT_ROWS, fmtDate, isUnconfirmed, emailOf, REPORT_ID_MODES, nextAppId } from "./mock.js";
 import { Badge, Btn, Card, H1, H2, Label, Muted, Mono, Select, Input, Tabs, Banner, Table, Row, td, AppId, PriorityBadge, useUnsaved } from "./ui.jsx";
 import { ChangeLog } from "./OwnerViews.jsx";
 
@@ -36,6 +36,8 @@ export function AdminView({ ctx }) {
 
 // Everyone Grove knows: people with a role, plus owners and backups named on apps.
 function allUsers(ctx) {
+  // Live: everyone who has signed in to Grove, plus anyone an Admin has already given a role to.
+  if (ctx.directory) return [...ctx.roles, ...ctx.directory.filter(p => !ctx.roles.some(r => r.email === p.email)).sort((a, b) => a.name.localeCompare(b.name)).map(p => ({ ...p, roles: [], teams: [] }))];
   const named = [...new Set(ctx.apps.flatMap(a => [a.owner, a.backup]))].filter(n => n && !/@/.test(n) && !/^not (stated|confirmed)/i.test(n) && !ctx.roles.some(r => r.name === n));
   return [...ctx.roles, ...named.sort().map(n => ({ name: n, email: emailOf(n), roles: [], teams: [] }))];
 }
@@ -61,12 +63,13 @@ function RolesTab({ ctx, full }) {
   const blank = { name: "", email: "", roles: [], teams: [] };
   const [f, setF] = useState(blank);
   const emailOk = /^[^@\s]+@(sprout\.ph|sproutsolutions\.io)$/.test(f.email);
-  const [edit, setEdit] = useState(null);   // { name, roles, teams } while one row is being edited
+  const [edit, setEdit] = useState(null);   // { email, roles, teams } while one row is being edited. A person is their email, not their name.
   const [q, setQ] = useState("");
   const users = allUsers(ctx);
   const shown = users.filter(u => !q.trim() || (u.name + " " + u.email).toLowerCase().includes(q.trim().toLowerCase()));
   const same = (a, b) => [...a].sort().join("|") === [...b].sort().join("|");
-  const exists = users.some(u => u.email === f.email || u.name.toLowerCase() === f.name.trim().toLowerCase());
+  // Two real people can share a name, so in live mode only the email decides. The prototype's made-up people are one per name.
+  const exists = users.some(u => u.email === f.email.toLowerCase() || (!ctx.live && u.name.toLowerCase() === f.name.trim().toLowerCase()));
   useUnsaved(ctx, !!edit || !!(f.name.trim() || f.email));
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
@@ -91,9 +94,9 @@ function RolesTab({ ctx, full }) {
         <div style={{ marginBottom: 10 }}><Input value={q} onChange={setQ} placeholder="Search people by name or email" /></div>
         <Table head={["Person", "Roles", "Status", ""]}>
           {shown.map(u => {
-            const mine = u.name === ctx.me.name, editing = edit && edit.name === u.name, dim = { opacity: u.disabled ? 0.55 : 1 };
+            const mine = u.email === ctx.myEmail, editing = edit && edit.email === u.email, dim = { opacity: u.disabled ? 0.55 : 1 };
             return (
-            <Row key={u.name}>
+            <Row key={u.email}>
               <td style={{ ...td, ...dim }}><div style={{ fontWeight: 600 }}>{u.name}</div><Mono style={{ color: C.mushroom600 }}>{u.email}</Mono></td>
               <td style={td}>{editing ? <RolePicker ctx={ctx} value={edit} onChange={setEdit} /> : <span style={dim}>
                 {u.roles.length === 0 && <Muted style={{ fontSize: 12 }}>No role (owner or backup)</Muted>}
@@ -104,7 +107,7 @@ function RolesTab({ ctx, full }) {
                   <Btn small kind="primary" disabled={same(edit.roles, u.roles) && same(edit.roles.includes("Team lead") ? edit.teams : [], u.teams)} onClick={() => ctx.actions.saveUser(u, edit) && setEdit(null)}>Save</Btn>{" "}
                   <Btn small onClick={() => setEdit(null)}>Cancel</Btn>
                 </> : <>
-                  {!u.disabled && <Btn small kind="ghost" disabled={!!edit} onClick={() => setEdit({ name: u.name, roles: u.roles, teams: u.teams })}>Edit</Btn>}{" "}
+                  {!u.disabled && <Btn small kind="ghost" disabled={!!edit} onClick={() => setEdit({ email: u.email, roles: u.roles, teams: u.teams })}>Edit</Btn>}{" "}
                   <Btn small kind="ghost" disabled={!!edit} onClick={() => ctx.actions.setUserActive(u, !!u.disabled)}>{u.disabled ? "Enable" : "Disable"}</Btn>
                 </>)}
                 {mine && <Muted style={{ fontSize: 12 }}>You</Muted>}
@@ -153,7 +156,8 @@ function TeamsTab({ ctx, full }) {
   // People already in Grove who are not disabled. A person can lead several teams and hold other roles too.
   const people = allUsers(ctx).filter(u => !u.disabled).map(u => u.name).sort();
   const same = (a, b) => [...a].sort().join("|") === [...b].sort().join("|");
-  const nextId = (code) => `${code}-${String(Math.max(0, ...ctx.apps.filter(a => a.team === code).map(a => parseInt(a.id.split("-")[1], 10))) + 1).padStart(2, "0")}`;
+  // The same rule that issues the ID on registering or moving an app, so the column can't disagree with it.
+  const nextId = (code) => nextAppId(ctx.apps, code, ctx.teams);
   return (
     <>
       {full && (
@@ -203,14 +207,15 @@ function CyclesTab({ ctx }) {
   const [f, setF] = useState(blank);
   const ordered = f.updateBy && f.reviewFrom && f.reviewTo && f.publish && f.updateBy <= f.reviewFrom && f.reviewFrom <= f.reviewTo && f.reviewTo <= f.publish;
   const state = (c) => TODAY > c.publish ? ["Finished", "neutral"] : TODAY >= c.updateBy || c === ctx.cycles[0] ? ["Current", "success"] : ["Upcoming", "info"];
-  const D = ({ label, k }) => <div><Label>{label}</Label><Input type="date" value={f[k]} onChange={v => setF({ ...f, [k]: v })} /></div>;
+  // A plain function, not a component: a component made inside this one is a new type on every render, which rebuilt each date box (and dropped the keyboard focus) on every change.
+  const D = (label, k) => <div key={k}><Label>{label}</Label><Input type="date" value={f[k]} onChange={v => setF(x => ({ ...x, [k]: v }))} /></div>;
   return (
     <>
       <Card style={{ marginBottom: 14 }}>
         <H2>Add a revalidation cycle</H2>
         <div style={{ display: "grid", gridTemplateColumns: "1.600fr 1fr 1fr 1fr 1fr auto", gap: 10, alignItems: "end" }}>
           <div><Label>Name</Label><Input value={f.name} onChange={v => setF({ ...f, name: v })} placeholder="e.g. Dec 2027 revalidation" /></div>
-          <D label="Owners update by" k="updateBy" /><D label="Review from" k="reviewFrom" /><D label="Review to" k="reviewTo" /><D label="List published" k="publish" />
+          {D("Owners update by", "updateBy")}{D("Review from", "reviewFrom")}{D("Review to", "reviewTo")}{D("List published", "publish")}
           <Btn kind="primary" disabled={!f.name.trim() || !ordered} onClick={() => ctx.actions.addCycle(f) && setF(blank)}>Add</Btn>
         </div>
         <Muted style={{ fontSize: 12, display: "block", marginTop: 6 }}>The four dates must be in order. The “update by” date is what makes a missing self-check show as <b>Missing (past due)</b>.</Muted>
@@ -292,7 +297,7 @@ function CheckFileTab({ ctx }) {
 }
 
 function ImportTab({ ctx, full }) {
-  const done = ctx.imported;
+  const done = !!ctx.imported, skipped = ctx.imported?.skipped || [];
   return (
     <>
       <Card style={{ marginBottom: 14 }}>
@@ -305,12 +310,17 @@ function ImportTab({ ctx, full }) {
       </Card>
       {done && (
         <>
-          <Banner tone="success" title={`${IMPORT_ROWS.length} rows read · ${IMPORT_ROWS.length} added · 0 skipped`}>The new apps are in the Register now. Their owners will see them under My apps.</Banner>
-          <Table head={["ID", "App", "Priority", "Owner", "Still in use?", "Needs the owner's attention"]}>
+          <Banner tone={skipped.length ? "pending" : "success"} title={`${IMPORT_ROWS.length} rows read · ${IMPORT_ROWS.length - skipped.length} added · ${skipped.length} skipped`}>
+            {skipped.length < IMPORT_ROWS.length ? "The new apps are in the Register now. Their owners will see them under My apps." : "Nothing was added."}
+            {skipped.length > 0 && <> Skipped because the ID is already used in Grove: <b>{skipped.join(", ")}</b>. Nothing was overwritten.</>}</Banner>
+          <Table head={["ID", "App", "Priority", "Owner", "Still in use?", "Result"]}>
             {IMPORT_ROWS.map(a => {
               const flags = ["owner", "inUse", "backend", "ai"].filter(k => isUnconfirmed(a[k])).length;
+              // A skipped row is not in Grove: its ID belongs to another app, so the row does not open anything.
+              if (skipped.includes(a.id)) return <Row key={a.id}><td style={td}><AppId id={a.id} /></td><td style={{ ...td, fontWeight: 600, color: C.mushroom600 }}>{a.name}</td><td style={td}><PriorityBadge p={a.priority} /></td>
+                <td style={{ ...td, color: C.mushroom600 }}>{a.owner}</td><td style={{ ...td, color: C.mushroom600 }}>{a.inUse}</td><td style={td}><Badge label="Skipped: ID already used" tone="neutral" /></td></Row>;
               return <Row key={a.id} onClick={() => ctx.go("app", { appId: a.id, tab: "answers" })}><td style={td}><AppId id={a.id} /></td><td style={{ ...td, fontWeight: 600 }}>{a.name}</td><td style={td}><PriorityBadge p={a.priority} /></td>
-                <td style={{ ...td, color: isUnconfirmed(a.owner) ? C.mango700 : C.mushroom900 }}>{a.owner}</td><td style={td}>{a.inUse}</td><td style={td}>{flags ? <Badge label={`${flags} to confirm`} tone="pending" /> : <Muted style={{ fontSize: 12 }}>Nothing</Muted>}</td></Row>;
+                <td style={{ ...td, color: isUnconfirmed(a.owner) ? C.mango700 : C.mushroom900 }}>{a.owner}</td><td style={td}>{a.inUse}</td><td style={td}>{flags ? <Badge label={`Added · ${flags} to confirm`} tone="pending" /> : <Badge label="Added" tone="success" />}</td></Row>;
             })}
           </Table>
         </>
