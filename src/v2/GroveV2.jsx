@@ -474,9 +474,10 @@ if (frozen(a)) return denyFrozen(a);
           </div>
         </div>
         <nav aria-label="Main" style={{ background: "rgba(0,0,0,0.14)" }}>
-          {/* 13 + the 11 inside each button lines the menu text up with the
-              logo at 24, so the two header rows share one left edge. */}
-          <div style={{ padding: "0 13px", display: "flex", alignItems: "flex-end", gap: 10, overflowX: "auto" }}>
+          {/* The menu sits in the same centred column as the page content, so
+              it lines up with the cards and tables below rather than with the
+              brand. The brand stays out at the window's edge. */}
+          <div style={{ maxWidth: 1252, margin: "0 auto", padding: "0 28px", display: "flex", alignItems: "flex-end", gap: 10, overflowX: "auto" }}>
             {navGroups.map((g, i) => (
               <React.Fragment key={g.key}>
                 {i > 0 && <span aria-hidden="true" style={{ flexShrink: 0, width: 1, alignSelf: "stretch", margin: "14px 2px 8px", background: "rgba(255,255,255,0.22)" }} />}
