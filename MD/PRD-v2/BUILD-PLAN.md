@@ -7,16 +7,22 @@ Last updated 2026-12-15.
 ## Where things stand
 
 - **Phase 0, the prototype, is built** in `src/v2/` on made-up data. The branch `reimagine/grove-v2` is pushed and deployed to a Vercel preview bound to the live database (15 Dec 2026). The `reg_` tables exist; sign-in and upload in live mode are still being tested.
-- **Where v2 runs.** Vercel team `sproutsolutions`, project `sprout-grove`. The stable branch URL is
-  `https://sprout-grove-git-reimagine-grove-v2-sproutsolutions.vercel.app` — use this one, not the
-  per-deployment URL, which changes on every push. Reach v2 at `/?v=2` (prototype) and `/?v=2&live=1`
-  (live). Production (`master`, `grove.sprout.solutions`) is a separate deployment and is not rebuilt.
-  Two settings this needs:
-  1. **Vercel deployment protection.** Previews are behind Vercel Authentication, so only members of
-     the Vercel team can open the URL. Anyone outside it (SecOps) gets a Vercel login page.
-  2. **Supabase redirect allowlist.** Sign-in asks Google to return to
-     `${window.location.origin}/?v=2&live=1` (`src/v2/live.js`), so the preview origin must be in
-     Authentication → URL Configuration → Redirect URLs, or sign-in lands on v1 instead.
+- **Where v2 runs.** Vercel team `sproutsolutions`, project `sprout-grove`.
+  **v2 is at `/v2`.** On 15 Dec 2026 the product owner promoted the branch build to production, so
+  `https://grove.sprout.solutions/v2` is live v2 and `https://grove.sprout.solutions/` is still v1.
+  There is also a preview per push at
+  `https://sprout-grove-git-reimagine-grove-v2-sproutsolutions.vercel.app/v2` (branch URL, stable;
+  the per-deployment URL changes every push).
+  Older URLs still work: `?v=2` is the prototype, `?v=2&live=1` is live. `?v=1` forces v1 anywhere.
+  - **Production serves v1 from `/`** because `VITE_V2_DEFAULT` is unset there — confirmed by reading
+    `v2Default:""` out of the shipped bundle. Only `/v2` reaches v2, so v1 users are unaffected, and
+    the lazy import means they never even fetch the v2 chunks.
+  - **Supabase redirect allowlist.** Sign-in asks Google to return to `${window.location.origin}/v2`.
+    The origin must be in Authentication → URL Configuration → Redirect URLs
+    (`https://grove.sprout.solutions/**`), or Supabase falls back to the Site URL and sign-in lands
+    on v1.
+  - **Vercel deployment protection** still gates the *preview* URL to Vercel team members, so SecOps
+    cannot open it. The production `/v2` URL is not gated.
 - **The product model is settled** as far as the product owner can settle it. Five questions wait on other people (#2, #3, #9, #15, #16).
 - **Phase 0 is not closed.** Its exit is a walkthrough with SecOps, which has not happened.
 
@@ -40,7 +46,7 @@ Last updated 2026-12-15.
 | Team ID width | `supabase/migrations/29-reg-team-id-width.sql` (rollback in `supabase/tools/`) | 17 checks in the throwaway database. **Run on the live database on 14 Dec 2026** and checked afterwards; v1 counted the same before and after. New IDs keep the team's width (`TC-040` → `TC-041`) and number 100 is no longer cut short (BUG-013, BUG-015) |
 | QA agent `.claude/agents/qa.md`, bug log `qa/BUGS.md`, database tests `node qa/db/run.mjs` | First run 14 Dec 2026: 14 bugs logged. After the follow-up the same day: 15 logged, 15 fixed |
 | Rollback `supabase/tools/27-reg-phase1-rollback.sql` | Written and tested the same way |
-| Live mode at `?v=2&live=1`: real Google sign-in, reads the `reg_` tables | Built. Sign-in screen checked. Not yet checked with a real sign-in: nobody has signed in to live mode since the tables were made |
+| Live mode at `/v2`: real Google sign-in, reads the `reg_` tables | Built. Sign-in screen checked. Not yet checked with a real sign-in: nobody has signed in to live mode since the tables were made |
 | Prototype at `?v=2` on made-up data | Unchanged, still works |
 | Saving from live mode: register an app, edit details, team moves, Admin users, teams, cycles and the report-ID setting | Built. The screen updates at once, the change is sent to the database, then everything is read back; if the database refuses, a "Not saved" message shows and the screen is put back. Tested two ways: the statements against the access rules in a throwaway database (22 checks), and the screens in a dry-run that sends nothing (`?v=2&live=dry`, development only). **Not yet tried with a real sign-in against the live database.** |
 | Self-checks, findings, review decisions, the check file version and the import, in live mode | Not live. The buttons answer "This part isn't live yet". |
@@ -58,7 +64,7 @@ Things to know about the migration:
 - **Nobody can change their own roles**, including adding themselves as a team lead. Another Admin has to.
 - **Priority at registration is worked out in the browser** from the answers, and the database accepts it. Someone bypassing the screens could register with a lower priority; SecOps can correct it. To do: work it out in the database.
 - **Names in the change record are sign-in emails** in live mode, not display names yet.
-- **Sign-in redirect.** Live mode sends Google back to `/?v=2&live=1`. If Supabase's allowed redirect list doesn't cover that address, sign-in will land on v1 instead; adding the address in the Supabase dashboard fixes it.
+- **Sign-in redirect.** Live mode sends Google back to `${window.location.origin}/v2` (`src/v2/live.js`). A path, not a query string, because neither survives a round trip: Supabase only returns to a URL on its allowlist and otherwise falls back silently to the Site URL, and Vercel's deployment protection drops the query string through its own login. Both land on `/`, which is v1 — that is why sign-in appeared to "redirect to v1" on 15 Dec 2026. **The origin still has to be in Supabase → Authentication → URL Configuration → Redirect URLs** (`https://grove.sprout.solutions/**` covers it), or the fallback happens anyway.
 
 ## What comes next
 

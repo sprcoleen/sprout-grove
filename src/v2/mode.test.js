@@ -92,4 +92,48 @@ describe('resolveMode', () => {
     expect(resolveMode('')).toBe('v1')
     expect(resolveMode('?v=2')).toBe('prototype')
   })
+
+  // The path is what survives an OAuth round trip and Vercel's login, so these
+  // are the cases that keep sign-in from landing back on v1.
+  describe('the /v2 path on production — VITE_V2_DEFAULT unset', () => {
+    const prod = { v2Default: '', dev: false }
+    const at = (pathname, search = '') => resolveMode(search, { ...prod, pathname })
+
+    it('serves live, with no query string needed', () => {
+      expect(at('/v2')).toBe('live')
+    })
+
+    it('ignores a trailing slash', () => {
+      expect(at('/v2/')).toBe('live')
+      expect(at('/v2//')).toBe('live')
+    })
+
+    it('covers sub-paths, so deep links keep working', () => {
+      expect(at('/v2/apps')).toBe('live')
+      expect(at('/v2/apps/GRV-0001')).toBe('live')
+    })
+
+    it('leaves every other path on v1', () => {
+      expect(at('/')).toBe('v1')
+      expect(at('/v2x')).toBe('v1')
+      expect(at('/av2')).toBe('v1')
+      expect(at('/garden')).toBe('v1')
+    })
+
+    it('still honours ?live=0 and ?live=dry on the path', () => {
+      expect(at('/v2', '?live=0')).toBe('prototype')
+      expect(resolveMode('?live=dry', { pathname: '/v2', v2Default: '', dev: true })).toBe('dry')
+    })
+
+    it('lets ?v=1 force v1 even on /v2', () => {
+      expect(at('/v2', '?v=1')).toBe('v1')
+    })
+
+    it('survives the query string being stripped, which is the whole point', () => {
+      // What Supabase or Vercel hands back after a login.
+      expect(at('/v2', '')).toBe('live')
+      // And what the bare domain still does, so v1 users are unaffected.
+      expect(at('/', '')).toBe('v1')
+    })
+  })
 })

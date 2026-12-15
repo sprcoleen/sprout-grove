@@ -9,7 +9,7 @@ export const allowedEmail = (email) => DOMAINS.includes((email || "").split("@")
 
 export const signIn = () => supabase.auth.signInWithOAuth({
   provider: "google",
-  options: { redirectTo: `${window.location.origin}/?v=2&live=1`, scopes: "profile email" },
+  options: { redirectTo: `${window.location.origin}/v2`, scopes: "profile email" },
 });
 export const signOut = () => supabase.auth.signOut();
 export const getSession = async () => (await supabase.auth.getSession()).data.session;

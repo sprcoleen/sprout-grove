@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import { resolveMode } from './v2/mode.js'
 
-// Which app to show. Captured once at load: Supabase's PKCE cleanup strips the
-// query string later. VITE_V2_DEFAULT is set on the Vercel preview only, so
-// production keeps serving v1 unless the URL says ?v=2. See src/v2/mode.js.
+// Which app to show. Read once at load: Supabase's PKCE cleanup strips the
+// query string later, so nothing may read window.location.search after this.
+// "/v2" is v2; "/" stays v1 on production. See src/v2/mode.js.
 const mode = resolveMode(window.location.search, {
+  pathname: window.location.pathname,
   v2Default: import.meta.env.VITE_V2_DEFAULT || '',
   dev: import.meta.env.DEV,
 })
