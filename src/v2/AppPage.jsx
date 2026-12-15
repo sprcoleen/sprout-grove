@@ -66,7 +66,7 @@ export function AppPage({ ctx, nav }) {
         <div style={{ borderTop: `1px solid ${C.mushroom100}`, marginTop: 14, paddingTop: 10 }}>
           <Muted style={{ fontSize: 12 }}>
             Grove ID <Mono>{app.gid}</Mono> · permanent{app.formerIds?.length > 0 && ` · team ID was ${app.formerIds.join(", ")} before it moved teams`}
-            {" · "}{app.createdBy ? `registered by ${app.createdBy} on ${fmtDate(app.createdOn)}` : "imported from the register sheet"}
+            {" · "}{app.createdBy && !(app.portedOn && app.createdBy === "system") ? `registered by ${app.createdBy} on ${fmtDate(app.createdOn)}` : `imported from the register sheet${app.portedOn ? " on " + fmtDate(app.portedOn) : ""}`}
             {app.updatedBy && ` · last changed by ${app.updatedBy} on ${fmtDate(app.updatedOn)}${app.updatedAt ? ", " + app.updatedAt : ""}`}
           </Muted>
         </div>

@@ -24,4 +24,24 @@ Rules for the import:
 - **Rows that don't fit are listed, not dropped.** An app with no owner, an unknown team or a finding with no app goes on an exceptions list for SecOps to settle before cutover.
 - **Way back.** If the checks in step 7 fail, Grove Lite is unfrozen and the import is repeated another day.
 
+## The register import (trial load, 15 Dec 2026)
+
+The Register tab is imported with `supabase/tools/register-import/`. The files it makes hold real names, so they live in `data/register-import/<date>/`, which is not committed.
+
+| Step | Command or action |
+|---|---|
+| Get the tab | Save the Register tab as CSV (File → Download → CSV with the Register tab open) |
+| Build | `node supabase/tools/register-import/build.mjs <sheet.csv> --date <today>` writes `import.sql`, `rollback.sql`, `SUMMARY.md` and `baseline.json` |
+| Rehearse | `node supabase/tools/register-import/rehearse.mjs data/register-import/<date>` (throwaway database only) |
+| Run | Paste `import.sql` into the Supabase SQL editor. The result row must show imported = expected and no skipped ID |
+| Re-sync later | Build again from a fresh CSV with `--since data/register-import/<earlier date>/baseline.json`. It writes `update.sql` and a summary of new apps, changed cells and apps no longer in the sheet |
+
+What was decided for this load (product owner, 15 Dec 2026):
+
+- **Team** comes from the sheet's Team column, because that decides which team lead can edit. Team IDs keep the prefix they have, so thirteen `TECH-` apps sit in other teams. New team codes: `ALL` Alliance, `POPS` PeopleOps, `EXCOM`, `FIN`, `SOL` SolCon, `MKT`. `APP-01` has no team in the sheet and goes to a holding team `APP` until someone places it.
+- **Owners** are names in the sheet. The import fills the email where exactly one person who has signed in to Grove has that name; the rest are listed in the result for an Admin to fill in. Until then those apps do not show under anyone's My apps.
+- **Wording** is renamed only where it means exactly the same (the list is `RENAME` in `build.mjs`). Everything else comes in word for word, including values the forms do not offer.
+- **Not imported:** fix-by date and self-check (Grove derives them), and the Security checks, Findings and Ingest log tabs (no tables yet).
+- **A re-sync never overwrites Grove.** A cell is updated only while Grove still holds the value that was imported; anything else is left alone and named in the result. An app removed from the sheet is listed and left in Grove.
+
 Still to settle for the import: whether report files are copied into Grove's own storage or left in the Drive folder and linked; how long Grove Lite stays readable afterwards; and who can export from Grove Lite (the Drive connector reads only the first rows of each tab, so the export has to be done by its owner).

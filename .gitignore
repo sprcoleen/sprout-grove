@@ -41,3 +41,6 @@ dist-ssr
 
 # Grove Lite export sample — real colleague names, keep out of git
 grove-tools-list.csv
+
+# Register sheet import: baselines and generated SQL hold real names and internal links
+/data/register-import/
