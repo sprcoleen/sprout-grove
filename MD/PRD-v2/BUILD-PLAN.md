@@ -2,24 +2,24 @@
 
 Part of the [Grove v2 PRD](PRD-v2.md) (its §10). Section numbers such as §9 refer to the PRD; question numbers such as #16 refer to [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md).
 
-Last updated 2026-12-14.
+Last updated 2026-12-15.
 
 ## Where things stand
 
-- **Phase 0, the prototype, is built** in `src/v2/` on made-up data, on the local branch `reimagine/grove-v2`. Nothing is pushed and nothing real exists yet: no tables, no sign-in, no upload.
+- **Phase 0, the prototype, is built** in `src/v2/` on made-up data. The branch `reimagine/grove-v2` is pushed and deployed to a Vercel preview bound to the live database (15 Dec 2026). The `reg_` tables exist; sign-in and upload in live mode are still being tested.
 - **The product model is settled** as far as the product owner can settle it. Five questions wait on other people (#2, #3, #9, #15, #16).
 - **Phase 0 is not closed.** Its exit is a walkthrough with SecOps, which has not happened.
 
 ## Decided for Phase 1 (product owner, 14 Dec 2026)
 
-- **Work stays local.** Nothing is pushed; SecOps sees the prototype by screen-share.
+- ~~**Work stays local.** Nothing is pushed; SecOps sees the prototype by screen-share.~~ **Superseded (product owner, 15 Dec 2026): v2 is deployed to a Vercel preview** built from the branch `reimagine/grove-v2`, bound to the live Supabase database, so SecOps and the product owner can test on a real URL instead of a screen-share. `master` is still never pushed, so Grove v1 production is never rebuilt.
 - **The live Supabase database is used**, with the new `reg_` tables beside the v1 ones, and the same Google sign-in and users as Grove v1.
 - **Grove v1 must not break.** The rules that keep it safe:
   1. v2 migrations only add objects whose names start with `reg_`. They never alter, drop or write to a v1 table, and never replace a v1 function.
   2. v2 only *reads* one v1 table, `profiles` (names, and `is_admin` so today's Grove admins are Admins in v2). v2 never creates or updates a profile row; v1 keeps doing that.
-  3. v2 code lives in `src/v2/` and is reached only through `?v=2`. The one v1 file touched is `src/main.jsx`, which picks which app to show.
+  3. v2 code lives in `src/v2/` and is reached only through `?v=2`. The one v1 file touched is `src/main.jsx`, which picks which app to show. It loads v2 with a **dynamic import**, so Vite splits `src/v2/` into its own chunk and a v1 page load never fetches, parses or runs any of it. An import-time error in v2 cannot take v1 down.
   4. Each migration runs in one transaction, can be run twice, and has a rollback file that removes only what it made.
-  5. Nothing is pushed, so production code does not change until cutover.
+  5. **`master` is never pushed**, so Grove v1 production is never rebuilt. v2 is deployed only as a Vercel **preview** from the branch, which is a separate deployment with its own bundle and URL.
 
 ## Phase 1 progress
 
