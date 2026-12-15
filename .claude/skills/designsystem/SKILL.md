@@ -134,7 +134,7 @@ initials, and its first `toolUsed` entry. It does **not** read stage or departme
 <Signal label="Link check" value="Exposed" tone="danger" sub="…" />
 <CycleStrip live={false} />                          // the revalidation strip, once per page
 <PriorityBadge p="Critical" /> <ReviewBadge s="Approved" /> <AppId id="MPS-04" />
-<GroveBackground />                                  // the fixed page wash — once per root
+<GroveBackground />                                  // the fixed leaf background — once per root
 ```
 
 Team colours come from `teamColor(team)` — a fixed map for known teams, and a stable hash for

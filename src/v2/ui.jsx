@@ -282,40 +282,50 @@ export function CycleStrip({ live }) {
 }
 
 // ── Page background ───────────────────────────────────────────────────────────
-// A quiet wash behind every v2 page: a warm-to-green gradient, a faint dot
-// grid, and three blurred colour fields that drift very slowly. Fixed, so it
-// stays put while the page scrolls, and aria-hidden with pointer-events off so
-// it is invisible to screen readers and never intercepts a click.
+// A garden behind the register, kept almost out of sight: a green-to-warm
+// gradient, leaves scattered at about 5% opacity, and one soft field of green
+// that drifts very slowly. Fixed, so it stays put while the page scrolls, and
+// aria-hidden with pointer-events off so it reaches neither a screen reader
+// nor a click.
 //
-// Inline SVG, never an external image — the same rule v1's ProjectImage follows.
-// Cards sit on white, so this only shows through the gutters. Keep it faint: a
-// register of security findings should not look like a landing page.
+// Inline SVG, never an external image — the same rule v1's ProjectImage
+// follows. Cards sit on white, so this only shows through the gutters. Keep it
+// faint: a register of security findings should not look like a landing page.
 export function GroveBackground() {
+  // One leaf, drawn around its own centre so a tile can place and turn it.
+  // Lightly inked rather than filled solid: at this opacity a flat silhouette
+  // reads as a scattered grain, an outline with a midrib reads as a leaf.
+  const LEAF = "M0 -21c10.5 10 11 26 0 42c-11-16-10.5-32 0-42Z";
+  const Leaf = ({ at, turn, o }) => (
+    <g transform={`translate(${at}) rotate(${turn})`} opacity={o}>
+      <path d={LEAF} fill={C.kangkong600} fillOpacity="0.5" stroke={C.kangkong700} strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M0 -15V17" stroke={C.kangkong700} strokeWidth="1.1" strokeLinecap="round" />
+    </g>
+  );
   return (
     <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: 0, pointerEvents: "none", overflow: "hidden" }}>
       <svg width="100%" height="100%" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" style={{ display: "block" }}>
         <defs>
-          <linearGradient id="gv2-wash" x1="0" y1="0" x2="0.35" y2="1">
+          <linearGradient id="gv2-wash" x1="0" y1="0" x2="0.2" y2="1">
             <stop offset="0" stopColor={C.kangkong50} />
-            <stop offset="0.55" stopColor={C.mushroom50} />
+            <stop offset="0.62" stopColor={C.mushroom50} />
             <stop offset="1" stopColor={C.mushroom50} />
           </linearGradient>
-          <pattern id="gv2-dots" width="24" height="24" patternUnits="userSpaceOnUse">
-            <circle cx="1.6" cy="1.6" r="1.6" fill={C.mushroom300} fillOpacity="0.38" />
+          {/* Two leaves a tile, well apart and at different angles, and the
+              whole pattern turned 14°, so it scatters instead of reading as a
+              grid. Sparse on purpose — this is texture, not wallpaper. */}
+          <pattern id="gv2-leaf" width="196" height="196" patternUnits="userSpaceOnUse" patternTransform="rotate(-14)">
+            <Leaf at="46 52" turn={17} o={0.085} />
+            <Leaf at="148 146" turn={-44} o={0.07} />
           </pattern>
-          <filter id="gv2-soft" x="-40%" y="-40%" width="180%" height="180%">
-            <feGaussianBlur stdDeviation="95" />
+          <filter id="gv2-soft" x="-45%" y="-45%" width="190%" height="190%">
+            <feGaussianBlur stdDeviation="115" />
           </filter>
         </defs>
         <rect width="1440" height="900" fill="url(#gv2-wash)" />
-        <rect width="1440" height="900" fill="url(#gv2-dots)" />
-        <g filter="url(#gv2-soft)">
-          <circle cx="150" cy="60" r="230" fill={C.kangkong400} fillOpacity="0.26"
-            style={{ animation: "gv2-driftA 26s ease-in-out infinite" }} />
-          <circle cx="1310" cy="170" r="250" fill={C.wintermelon400} fillOpacity="0.16"
-            style={{ animation: "gv2-driftB 32s ease-in-out infinite" }} />
-          <circle cx="860" cy="-60" r="200" fill={C.mango100} fillOpacity="0.5" />
-        </g>
+        <rect width="1440" height="900" fill="url(#gv2-leaf)" />
+        <circle cx="220" cy="20" r="260" fill={C.kangkong400} fillOpacity="0.2" filter="url(#gv2-soft)"
+          style={{ animation: "gv2-driftA 30s ease-in-out infinite" }} />
       </svg>
     </div>
   );
