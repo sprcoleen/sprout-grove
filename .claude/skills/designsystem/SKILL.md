@@ -12,30 +12,36 @@ description: >
 
 # Sprout Design System Skill
 
-When building any UI for Sprout tools, Claude **must** follow the Sprout Design System (design-system-next).
-Never invent colors, fonts, radii, or shadows from scratch. Always derive from the tokens below,
-and (when the MCP server is available) query it first for component contracts.
+When building any UI for Sprout tools, Claude **must** follow the Sprout Design System.
+Never invent colors, fonts, radii, or shadows from scratch.
+
+> **Source of truth.** The code wins. [CLAUDE.md](../../../CLAUDE.md) is the build authority and
+> [MD/PRD.md](../../../MD/PRD.md) the product authority. This file is a convenience copy —
+> if it disagrees with either, they are right and this file needs fixing.
+> Last verified against the code: **15 Dec 2026**.
 
 ---
 
-## 0. MCP-First Lookup (when available)
+## 0. Which app are you in?
 
-If the `design-system-next` MCP server is connected:
+The repo holds two apps. They share the token values but not the files.
 
-1. **Before writing any component**, call `list_components` to see what already exists.
-2. For each component you plan to use or extend, call `get_component` to get its exact prop
-   contract, emits, composable signature, and usage example.
-3. Implement exactly to that contract — do not rename props, do not add undocumented props without noting the deviation.
+| | v1 — the garden | v2 — the register |
+|---|---|---|
+| Entry | `/` | `/v2` (also `?v=2`) |
+| Code | `src/App.jsx` (single ~10k-line file) | `src/v2/*.jsx` (modular) |
+| Tokens | `const DS` at `src/App.jsx:9` | `src/v2/tokens.js` |
+| Primitives | defined inline in `App.jsx` | `src/v2/ui.jsx` |
+| Subject | AI projects moving through stages | team-built apps and their security checks |
 
-If the MCP is not connected, fall back to the hardcoded token reference below. Flag to the user
-that the live component library wasn't consulted and offer to add it.
+**Known drift:** the two token blocks are *separate copies*. Forty of forty-three colour values
+match; `App.jsx` additionally defines `mango200/300/400`, which `tokens.js` does not. Adding a
+colour to one does not add it to the other. v2 does not import from `App.jsx`, by design — that
+is what keeps v2 from being able to break v1.
 
 ---
 
 ## 1. Design Token Reference
-
-These are extracted directly from `SproutAIGarden_v9.jsx`. Treat them as ground truth until
-superseded by a `get_component` call.
 
 ### Colors (`DS.colors` / `C`)
 
@@ -44,43 +50,38 @@ superseded by a `get_component` call.
 | kangkong    | #f0faf0   | #d6f0d6   | #aadcaa   | #77c277   | #4aaa4a   | **#2d8c2d** | #1f6e1f | #165216   | #0e380e   | #082008   |
 | mushroom    | #fafaf8   | #f2f1ed   | #e4e2da   | #ccc9bc   | #b0ac9c   | #928e7c   | #736f5e   | #565244   | #3a372e   | #201e18   |
 | tomato      | —         | #fed7d7   | —         | —         | —         | #e53e3e   | #c53030   | —         | —         | —         |
-| mango       | —         | #fefcbf   | —         | —         | —         | #d69e2e   | #b7791f   | —         | —         | —         |
+| mango       | #fffff0   | #fefcbf   | —         | —         | —         | #d69e2e   | #b7791f   | #975a16   | —         | —         |
 | carrot      | —         | #feebc8   | —         | —         | —         | #dd6b20   | —         | —         | —         | —         |
 | wintermelon | —         | #e6fffa   | —         | —         | #38b2ac   | #2c7a7b   | —         | —         | —         | —         |
 | blueberry   | —         | #ebf8ff   | —         | —         | #63b3ed   | #3182ce   | —         | —         | —         | —         |
 | ubas        | —         | #faf5ff   | —         | —         | #9f7aea   | #805ad5   | —         | —         | —         | —         |
 
 **One-offs:** `white: #ffffff`, `gold: #c8960c`, `mushroom950: #111009`
+**v1 only:** `mango200: #faf089`, `mango300: #f6e05e`, `mango400: #ecc94b`
 
 **Semantic mapping:**
-- Primary action / brand green → `kangkong500` (#2d8c2d), hover → `kangkong600`
-- Page background → `mushroom50` (#fafaf8)
-- Borders / dividers → `mushroom200` (#e4e2da), subtle → `mushroom300`
-- Body text → `mushroom900` (#201e18)
-- Muted text → `mushroom500` (#928e7c) or `mushroom600`
-- Danger / error → `tomato500` / `tomato100`
-- Warning → `mango500` / `mango100`
-- Info → `blueberry500` / `blueberry100`
-- Success → `kangkong600` / `kangkong100`
-- Accent / premium → `ubas500` / `ubas100`
+- Primary action / brand green → `kangkong500`, hover → `kangkong600`
+- Page background → `mushroom50` · Card background → `white`
+- Borders → `mushroom200`, subtle → `mushroom300`
+- Body text → `mushroom900` · Muted → `mushroom600`
+- Danger → `tomato500` / `tomato100` · Warning → `mango500` / `mango100`
+- Info → `blueberry500` / `blueberry100` · Success → `kangkong600` / `kangkong100`
+- Accent → `ubas500` / `ubas100` · Warn (v2 only) → `carrot500` / `carrot100`
 
 ### Typography
 
 ```
 Font family (main):  "Rubik, system-ui, sans-serif"   →  FF or DS.fonts.main
-Font family (mono):  "Roboto Mono, monospace"          →  DS.fonts.mono
+Font family (mono):  "Roboto Mono, monospace"          →  MONO or DS.fonts.mono
 ```
 
-Always set `fontFamily: FF` on every styled element. Never use system-ui alone.
+Set `fontFamily: FF` on every styled element. Never use `system-ui` alone.
 
 ### Border Radius
 
 ```
-sm   → 6px      (chips, small tags)
-md   → 10px     (cards, inputs, dropdowns)
-lg   → 14px     (panels, modals)
-xl   → 18px     (large surfaces)
-full → 9999px   (pills, avatars, dot indicators)
+sm → 6px (chips, small tags)   md → 10px (buttons, inputs, dropdowns)
+lg → 14px (cards, panels)      xl → 18px (large surfaces)   full → 9999px (pills, dots)
 ```
 
 ### Shadows
@@ -92,146 +93,146 @@ lg  → "0 8px 24px rgba(0,0,0,0.10), 0 4px 8px rgba(0,0,0,0.04)"
 xl  → "0 16px 48px rgba(0,0,0,0.12), 0 8px 16px rgba(0,0,0,0.06)"
 ```
 
-Use `DS.shadow.sm` for cards at rest, `DS.shadow.md` for hover lift, `DS.shadow.lg` for modals/drawers.
+`sm` for cards at rest, `md` for hover lift, `lg` for modals, `xl` for dialogs over a scrim.
 
 ---
 
-## 2. Core Component Patterns
+## 2. Component Patterns
 
-These are the reusable primitives in the codebase. **Do not duplicate** — import/extend these.
+**Do not duplicate these — extend them.**
 
-### `<Chip>` — filter pill
+### v1 primitives (`src/App.jsx`)
 
 ```jsx
 <Chip label="LLM" active={capFilter==="LLM"} onClick={...} color={optionalAccentColor} />
+<Badge label="Active" tone="success" size="sm" />          // sm | lg
+<StageBadge stage="nursery" />                              // renders "Rooting"
+<CountryBadge country="PH" size="sm" />                     // sm | lg
+<ActiveFilterChip label="LLM" onRemove={...} color={...} icon={...} />
+<ProjectImage project={project} width="100%" height={120} />
 ```
 
-Style contract: `borderRadius: DS.radius.full`, active border = `kangkong500`, inactive border = `mushroom300`.
-Font weight 600 when active, 400 when inactive. Transition `all 0.15s`.
+`Badge` tones: `neutral | success | danger | pending | info | accent`.
 
-### `<Badge>` — status label
+`ProjectImage` draws a gradient SVG cover from `COVER_COLORS[project.builtBy]`, the project's
+initials, and its first `toolUsed` entry. It does **not** read stage or department colours.
+
+`CountryBadge` sizes — `sm`: text 9px, flag 16×11 · `lg`: text 11px, flag 20×14.
+
+### v2 primitives (`src/v2/ui.jsx`)
 
 ```jsx
-<Badge label="Active" tone="success" size="sm" />
+<Badge label="Open" tone="warn" dot title="..." />   // adds: warn tone, dot, title
+<Btn kind="primary" small onClick={...}>Save</Btn>   // primary | secondary | danger | ghost
+<Card pad={18} onClick={...}>…</Card>                // hover lifts to shadow.md when clickable
+<Table head={[…]} empty="No apps match." />          // + <Row onClick> for clickable rows
+<Tabs tabs={[{id,label,count}]} value={tab} onChange={setTab} />
+<Banner tone="danger" title="…">…</Banner>           // danger | pending | info | success
+<Info text="What this field means" />                // hover/focus tooltip
+<AppMark team="MPS" size={52} />                     // Grove sprout in the team's colour
+<TeamChip team="MPS" />
+<Signal label="Link check" value="Exposed" tone="danger" sub="…" />
+<CycleStrip live={false} />                          // the revalidation strip, once per page
+<PriorityBadge p="Critical" /> <ReviewBadge s="Approved" /> <AppId id="MPS-04" />
 ```
 
-Tones: `neutral` | `success` | `danger` | `pending` | `info` | `accent`
-Color pairs (bg / text):
-- neutral → mushroom100 / mushroom700
-- success → kangkong100 / kangkong700
-- danger  → tomato100  / tomato600
-- pending → mango100   / mango600
-- info    → blueberry100 / blueberry500
-- accent  → ubas100    / ubas500
+Team colours come from `teamColor(team)` — a fixed map for known teams, and a stable hash for
+unknown ones. Never assign a team colour by hand.
 
-### `<CountryBadge>` — inline SVG flag + code
+### View mode switcher
 
-```jsx
-<CountryBadge country="PH" size="sm" />   // sm or lg
-```
-
-**Critical:** Never use emoji flags (🇵🇭 🇹🇭) in rendered JSX. Always use the inline SVG `<FlagPH>` / `<FlagTH>` components or `<FlagSVG country={...}>`.
-
-Size specs:
-- `sm`: text 9px, flag 16×11
-- `lg`: text 11px, flag 20×14
-
-### `<ProjectImage>` — SVG project thumbnail
-
-```jsx
-<ProjectImage project={project} width="100%" height={120} style={{borderRadius: DS.radius.md}} />
-```
-
-Uses `STAGE_COLORS`, `DEPT_COLORS`, and `CAP_ICONS`. Never use `<img>` tags for project cards.
-
-### `<ActiveFilterChip>` — removable filter with × button
-
-```jsx
-<ActiveFilterChip label="LLM" onRemove={() => setCapFilter("All")} color={optionalColor} icon={<FlagSVG .../>} />
-```
-
-### View Mode Switcher pattern
-
-```jsx
-// Background: mushroom100, borderRadius: DS.radius.md, padding: 2
-// Active button: white bg + DS.shadow.sm + kangkong600 text
-// Inactive button: transparent bg + mushroom500 text
-```
+Background `mushroom100`, `radius.md`, padding 2. Active: white bg + `shadow.sm` +
+`kangkong600` text. Inactive: transparent + `mushroom500`.
 
 ---
 
-## 3. Stage System
-
-Stages are the core data model. Always use the constants — never hardcode strings.
+## 3. Stages (v1)
 
 ```js
-const STAGES = ["seed","sprout","growing","blooming","thriving"];
-const STAGE_LABELS = { seed:"Seed", sprout:"Sprout", growing:"Growing", blooming:"Blooming", thriving:"Thriving" };
+const STAGES = ["seedling","nursery","sprout","bloom","thriving"];
+const STAGE_LABELS = {
+  seedling:"Seedling", nursery:"Rooting", sprout:"Sprout", bloom:"Bloom", thriving:"Thriving",
+};
+const STAGE_DESC = {
+  seedling:"Someone's building it", nursery:"Leadership review",
+  sprout:"Readying to go live",     bloom:"Live & used", thriving:"Making an impact",
+};
 const STAGE_COLORS = {
-  seed:      { bg:"#f2f1ed", border:"#ccc9bc", dot:"#928e7c", text:"#565244" },
-  sprout:    { bg:"#f0faf0", border:"#aadcaa", dot:"#2d8c2d", text:"#1f6e1f" },
-  growing:   { bg:"#fefcbf", border:"#d69e2e", dot:"#b7791f", text:"#744210" },
-  blooming:  { bg:"#feebc8", border:"#dd6b20", dot:"#c05621", text:"#7b341e" },
-  thriving:  { bg:"#ebf8ff", border:"#63b3ed", dot:"#3182ce", text:"#2c5282" },
+  seedling: {bg:C.mushroom100,    text:C.mushroom600,    border:C.mushroom300,    dot:C.mushroom400},
+  nursery:  {bg:C.mango100,       text:C.mango600,       border:C.mango500,       dot:C.mango500},
+  sprout:   {bg:C.wintermelon100, text:C.wintermelon500, border:C.wintermelon400, dot:C.wintermelon400},
+  bloom:    {bg:C.kangkong100,    text:C.kangkong600,    border:C.kangkong200,    dot:C.kangkong500},
+  thriving: {bg:C.blueberry100,   text:C.blueberry500,   border:C.blueberry400,   dot:C.blueberry500},
 };
 ```
 
-Stage selector UI: Radio cards showing stage name + `STAGE_DESC`. Default selection: `sprout`.
-**Never hardcode `stage: "sprout"`** — always use `form.stage`.
+- **`nursery` is the stored value; "Rooting" is only ever the label.** Never persist "Rooting".
+- **`seed` is not a stage.** Seeds live in the Wishlist. A Project record never has `stage:"seed"`.
+- Lifecycle (`active | inactive | discontinued | decommissioned`) is **separate** from stage.
+- Never hardcode a stage in a form — use `form.stage`.
+
+**Tier** is derived, never chosen: no backend → Tier 1 whatever the audience; backend + internal
+→ Tier 2; backend + external/both → Tier 3; either answer missing → `null`, shown as Unclassified.
 
 ---
 
-## 4. Department & Country Constants
+## 4. Department & Country
 
 ```js
-const DEPT_COLORS = { /* always use existing map, never add ad-hoc colors for depts */ };
-const COUNTRY_MAP  = { "sprout.ph":"PH", "sproutsolutions.io":"TH" };
+const COUNTRY_MAP = {"sprout.ph":"PH", "sproutsolutions.io":"TH"};
 ```
 
-Country must always be **inferred from email domain**, never asked of the user (unless domain is unrecognised → show `FirstTimeCountryModal`).
+`DEPT_COLORS` (`src/App.jsx:399`) and `COVER_COLORS` (`:982`) are fixed maps — use them, never
+add an ad-hoc colour for a department.
+
+Country is derived from the email domain at signup and is **immutable forever**. Never render a
+control that edits it. An unrecognised domain is rejected at sign-in.
 
 ---
 
-## 5. Permission & Role Model
+## 5. Roles
 
-| Role     | Badge      | Can do |
-|----------|-----------|--------|
-| Any employee | 🌱 Planter | Submit/upvote Wishlist |
-| AI Builder   | 🌾 Farmer  | Claim seeds, self-promote to Garden |
-| Program lead | 🌿 Gardener | Admin — edit any project stage/metadata |
+**Two DB roles only.** Everything else is a display label.
 
-**Permission checks must happen before every mutation.** On failure: (1) do not mutate state, (2) show error to user, (3) log the action. Silent failures are not acceptable.
+| Shown as | What it is | Can do |
+|---|---|---|
+| **Gardener** | any authenticated Sprout employee | submit/edit own Seed, upvote, claim, add/edit own Plant, move own Plant one stage |
+| **Groundskeeper** | Project Support & DevOps (Raffy, Coleen, Nikki, Blaise) — **not a DB role**, ordinary users | same as Gardener |
+| **Release Manager** | Belle Asis, Diane Litan — same DB row as Admin | approve/reject stage advancement |
+| **Admin** | `profiles.is_admin = true` | everything, plus edit/delete anything and skip stages |
+
+In v2 these map onto `secops | team_lead | admin` in `reg_roles`, and any v1 admin is a v2 Admin.
+
+**Check permissions before every mutation.** On failure: do not mutate, show the error, log it.
+Silent failures are not acceptable. Enforce in Supabase RLS too, not only in React.
 
 ---
 
-## 6. Anti-Patterns (Never Do)
+## 6. Anti-Patterns
 
 | ❌ Don't | ✅ Do instead |
 |---------|-------------|
-| Use emoji flags (🇵🇭) in JSX | Use `<FlagSVG country="PH">` |
-| Use `<img>` tags on project cards | Use `<ProjectImage project={...}>` |
-| Invent new colors | Use `DS.colors` tokens |
-| Use `system-ui` alone | Always include `Rubik` first |
-| Skip permission check before mutation | Always check role before any write |
-| Hardcode `stage:"sprout"` | Use `form.stage` |
-| Use localStorage | Use React state |
-| Add `<form>` tags in React artifacts | Use `onClick`/`onChange` handlers |
+| Emoji flags (🇵🇭 🇹🇭) | `<FlagSVG country="PH">` / `<CountryBadge>` |
+| `<img>` or an external URL on a project card | `<ProjectImage project={…}>` — inline SVG only |
+| Invent a colour, radius or shadow | take it from `DS` / `C` |
+| `system-ui` alone | always `FF` (Rubik first) |
+| Persist `"Rooting"` | persist `nursery`, label it "Rooting" |
+| `stage: "seed"` on a project | seeds are Wishlist rows |
+| Hardcode a stage in a form | `form.stage` |
+| Mutate before a permission check | check, then mutate |
+| `localStorage` / `sessionStorage` | React state. The Supabase SDK's own session is the one exception |
+| Delete a fulfilled wish | mark it, keep it visible |
+| Add `<>` stage buttons to the Board | drag-and-drop only |
+| Edit `src/App.jsx` for a v2 change | v2 lives in `src/v2/` and must not import from `App.jsx` |
 
 ---
 
-## 7. MCP Configuration Reference
+## 7. design-system-next MCP
 
-To enable the design system MCP in Claude Code or `.mcp.json`:
+**Not currently connected.** The token tables above are the fallback. If it is connected, call
+`list_components` before building and `get_component` for each component used; its output
+overrides this file for component-level detail.
 
 ```json
-{
-  "mcpServers": {
-    "design-system-next": {
-      "command": "npx",
-      "args": ["mcp-design-system-next@latest"]
-    }
-  }
-}
+{ "mcpServers": { "design-system-next": { "command": "npx", "args": ["mcp-design-system-next@latest"] } } }
 ```
-
-When the MCP is active, always call `list_components` before starting a UI task, then `get_component` for each component being used. The MCP output overrides this skill file for component-level details.
