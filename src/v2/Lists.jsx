@@ -151,7 +151,7 @@ export function FindingPage({ ctx, nav }) {
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 32px" }}>
           <DL items={[
             ["App", <span onClick={() => ctx.go("app", { appId: app.id, tab: "findings" })} style={{ cursor: "pointer", fontWeight: 600, color: C.kangkong600 }}>{app.id} {app.name}</span>],
-            ["Owner", app.owner || "Not stated"], ["Check", `${f.check} · ${CHECK_NAMES[f.check]}`],
+            ["Owner", app.owner || "Not stated"], ["Check", [f.check, CHECK_NAMES[f.check]].filter(Boolean).join(" · ")],
             ["Impact", f.result === "note" ? "Note only" : `${cap(f.impact)}${f.ifConfirmed ? ", if confirmed" : ""}`], ["Status", <StatusBadge s={f.status} />],
           ]} />
           <DL items={[

@@ -44,4 +44,27 @@ What was decided for this load (product owner, 15 Dec 2026):
 - **Not imported:** fix-by date and self-check (Grove derives them), and the Security checks, Findings and Ingest log tabs (no tables yet).
 - **A re-sync never overwrites Grove.** A cell is updated only while Grove still holds the value that was imported; anything else is left alone and named in the result. An app removed from the sheet is listed and left in Grove.
 
+## Self-checks and findings (built 15 Dec 2026)
+
+After migration 31, `build-findings.mjs` brings over the sheet's Security checks and Findings tabs, using the report data in the Ingest log for what those tabs do not carry.
+
+| Step | Command or action |
+|---|---|
+| Get the tabs | Save the Findings, Security checks and Ingest log tabs as CSV text in one JSON file: `{ "findings": "...", "checks": "...", "ingest": "..." }` |
+| Build | `node supabase/tools/register-import/build-findings.mjs <file.json> --date <today>`, with `--since <earlier findings-baseline.json>` on a refresh so finding numbers are kept |
+| Rehearse | `node supabase/tools/register-import/rehearse-findings.mjs data/register-import/<date>` |
+| Run | Migration 31 once, then `findings-import.sql`, in the SQL editor. Each pair in the result row must be equal |
+
+How the sheet's values become Grove's:
+
+- **A finding is DPO** when its Sprout rule starts with `[DPO]` or its report flags it. Grove rates every DPO finding critical (PRD §3.3); the report's own rating is kept beside it.
+- **Fix-by dates carry over as they are**, none marked confirmed: the sheet's notes say each came from the SLA. For a DPO finding this means a critical rating with the sheet's later date, until SecOps confirms or changes it.
+- **"Not in latest check"** becomes *Not reproduced on re-run*.
+- **Evidence** comes from the same finding in the report's data block; the Findings tab has no evidence column.
+- **Every imported report becomes a self-check**, not only each app's current one. A report whose data block has no verdict or findings list is not usable, as on upload.
+- **Notes** (findings a report rated "note") are not in the Findings tab and are not brought in.
+- **Finding numbers** are new, F-0001 onwards in the sheet's order: the sheet has none. A refresh keeps them.
+- **Rows that don't fit are listed, not dropped**: `FINDINGS-SUMMARY.md` names every report and finding left out and why.
+- **A refresh replaces what came from Grove Lite** and refuses to run once any of it has been worked on in Grove.
+
 Still to settle for the import: whether report files are copied into Grove's own storage or left in the Drive folder and linked; how long Grove Lite stays readable afterwards; and who can export from Grove Lite (the Drive connector reads only the first rows of each tab, so the export has to be done by its owner).

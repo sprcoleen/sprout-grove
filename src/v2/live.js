@@ -25,7 +25,7 @@ export async function loadLive(session) {
   if (active.error) return { status: "error", message: active.error.message };
   if (active.data !== true) return { status: "disabled" };
 
-  const [teams, users, roles, apps, cycles, settings, activity, profiles] = await Promise.all([
+  const [teams, users, roles, apps, cycles, settings, activity, profiles, checks, finds, comments, outline] = await Promise.all([
     supabase.from("reg_teams").select("*").order("code"),
     supabase.from("reg_users").select("*"),
     supabase.from("reg_roles").select("*"),
@@ -34,9 +34,18 @@ export async function loadLive(session) {
     supabase.from("reg_settings").select("*").maybeSingle(),
     supabase.from("reg_activity").select("*").order("at", { ascending: false }).limit(500),
     supabase.from("profiles").select("email, display_name, is_admin"),   // read only: names, and who is already a Grove admin
+    // Self-checks and findings (migration 31). The database returns only the apps this person may see in detail.
+    supabase.from("reg_self_checks").select("*").order("run_date").order("id"),
+    supabase.from("reg_findings").select("*").order("id"),
+    supabase.from("reg_finding_comments").select("*").order("at").order("id"),
+    supabase.rpc("reg_app_outline"),
   ]);
   const failed = [teams, users, roles, apps, cycles, settings, activity].find(r => r.error);
   if (failed) return missing(failed.error) ? { status: "setup" } : { status: "error", message: failed.error.message };
+  // Until migration 31 has been run these four are simply empty, and the register works as before.
+  const later = [checks, finds, comments, outline].find(r => r.error && !missing(r.error));
+  if (later) return { status: "error", message: later.error.message };
+  const rowsOf = (r) => r.error ? [] : r.data || [];
 
   const profileBy = Object.fromEntries((profiles.data || []).map(p => [(p.email || "").toLowerCase(), p]));
   const nameOf = (e) => (users.data.find(u => u.email === e)?.name) || profileBy[e]?.display_name || e.split("@")[0];
@@ -66,8 +75,27 @@ export async function loadLive(session) {
   }));
   const teamIdOf = Object.fromEntries(appRows.map(a => [a.gid, a.id]));
 
+  const day = (t) => (t || "").slice(0, 10);
+  const selfChecks = rowsOf(checks).filter(s => teamIdOf[s.app]).map(s => ({
+    id: String(s.id), appId: teamIdOf[s.app], file: s.file, version: s.check_version, runDate: s.run_date, runBy: s.run_by, mode: s.mode,
+    checked: s.checked || {}, verdict: s.verdict, urgent: s.urgent, counts: s.counts || {}, checks: s.checks || {}, summary: s.summary,
+    nextSteps: s.next_steps || [], mismatches: s.mismatches || [], cantTell: s.cant_tell || [], pd: s.personal_data || { level: "none" },
+    notesAnswers: s.notes_answers || [], uploadedBy: s.uploaded_by, uploadedOn: s.uploaded_on, late: s.late, fromLite: s.source === "grove_lite",
+  }));
+  const notesOf = {};
+  for (const c of rowsOf(comments)) (notesOf[c.finding] ||= []).push({ id: c.id, by: c.author, date: day(c.at), text: c.body, auto: c.auto, ...(c.edited_at ? { edited: day(c.edited_at) } : {}) });
+  const findings = rowsOf(finds).filter(f => teamIdOf[f.app]).map(f => ({
+    id: "f" + f.id, num: f.id, key: f.key, appId: teamIdOf[f.app], firstSeen: f.first_seen == null ? null : String(f.first_seen), lastSeen: f.last_seen == null ? null : String(f.last_seen),
+    manual: f.manual, fid: f.fid, check: f.check_code, title: f.title, result: f.result, impact: f.impact, ifConfirmed: f.if_confirmed, reportImpact: f.report_impact,
+    rule: f.rule, dpo: f.dpo, evidence: f.evidence, fix: f.fix, deadline: f.deadline, confirmed: f.confirmed, status: f.status, dpoDecision: f.dpo_decision,
+    legalConsulted: f.legal_consulted || undefined, regression: f.regression, notes: notesOf[f.id] || [], fromLite: f.source === "grove_lite",
+    createdBy: f.created_by, createdOn: day(f.created_at), updatedBy: f.updated_by, updatedOn: day(f.updated_at),
+  }));
+  // For apps whose detail this person may not see: only whether a check exists and the status, never the reason.
+  const outlineOf = Object.fromEntries(rowsOf(outline).filter(o => teamIdOf[o.app]).map(o => [teamIdOf[o.app], { hasCheck: o.has_check, status: o.status }]));
+
   const state = {
-    apps: appRows, findings: [], selfChecks: [], reviews: [], uploads: [], imported: false,
+    apps: appRows, findings, selfChecks, outline: outlineOf, reviews: [], uploads: [], imported: false,
     roles: Object.values(people),
     // Everyone who has ever signed in to Grove: the list team leads and roles are picked from.
     directory: (profiles.data || []).filter(p => p.email).map(p => ({ name: p.display_name || p.email.split("@")[0], email: p.email.toLowerCase() })),
@@ -150,7 +178,7 @@ export function dryLive() {
   const directory = [me, { name: "Pat Cruz", email: "pat.cruz@sprout.ph" }, { name: "Lee Santos", email: "lee.santos@sprout.ph" }];
   return {
     me, signOut: () => {}, reload: async () => null,
-    state: { apps: [], findings: [], selfChecks: [], reviews: [], uploads: [], imported: false, activity: [], directory,
+    state: { apps: [], findings: [], selfChecks: [], outline: {}, reviews: [], uploads: [], imported: false, activity: [], directory,
       // Mirrors how cbasis actually holds it: Admin inherited from v1, plus the
       // System admin row, so the dry run exercises the view-as path.
       roles: [{ ...me, roles: ["Admin", "System admin"], teams: [], v1Admin: true }], teams: [{ code: "CSM", name: "Customer Success" }, { code: "MPS", name: "Managed Payroll" }],

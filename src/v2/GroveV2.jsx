@@ -151,8 +151,12 @@ export default function GroveV2({ live = null }) {
     const allSc = (id) => selfChecks.filter(s => s.appId === id).sort((a, b) => a.runDate < b.runDate ? -1 : a.runDate > b.runDate ? 1 : 0);
     const scFor = (id) => allSc(id).slice(-1)[0] || null;
     const fFor = (id) => findings.filter(f => f.appId === id);
-    const statusOf = (a) => appStatus(a, scFor(a.id), fFor(a.id));
-    const selfCheckStatus = (a) => !needsSelfCheck(a) ? (scFor(a.id) ? "Received" : "Not required") : scFor(a.id) ? "Received" : TODAY > CYCLE.updateBy ? "Missing" : "Not received";
+    // Live mode: the database hands over findings only for apps this person may see in detail. For the rest it gives
+    // an outline (a check exists, and the status), so the status shown to everyone is right without revealing why.
+    const outlineOf = (a) => !scFor(a.id) && !fFor(a.id).length ? state.outline?.[a.id] : null;
+    const statusOf = (a) => { const o = outlineOf(a); return o ? { key: o.status || (needsSelfCheck(a) ? "none" : "na"), reason: "" } : appStatus(a, scFor(a.id), fFor(a.id)); };
+    const hasCheck = (a) => !!scFor(a.id) || !!outlineOf(a)?.hasCheck;
+    const selfCheckStatus = (a) => !needsSelfCheck(a) ? (hasCheck(a) ? "Received" : "Not required") : hasCheck(a) ? "Received" : TODAY > CYCLE.updateBy ? "Missing" : "Not received";
     // One timer for the toast: a new message restarts it, so an older message's timer can't hide a newer one early.
     const say = (text, tone = "success") => { setToast({ text, tone }); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 3500); };
     const denyFrozen = (a) => { say(`${a.id} is frozen because team ${a.team} is disabled. An Admin has to enable the team first.`, "danger"); return false; };
