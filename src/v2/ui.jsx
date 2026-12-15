@@ -124,7 +124,7 @@ export function Banner({ tone = "info", title, children, right }) {
     <div style={{ fontFamily: FF, background: t[0], border: `1px solid ${t[1]}`, borderRadius: DS.radius.lg, padding: "12px 16px", marginBottom: 16, display: "flex", gap: 16, alignItems: "center", justifyContent: "space-between" }}>
       <div>
         {title && <div style={{ fontSize: 14, fontWeight: 700, color: t[2] }}>{title}</div>}
-        <div style={{ fontSize: 13, color: C.mushroom800, marginTop: title ? 2 : 0, lineHeight: 1.5 }}>{children}</div>
+        <div style={{ fontSize: 13, color: C.mushroom800, marginTop: title ? 2 : 0, lineHeight: 1.5, maxWidth: 820 }}>{children}</div>
       </div>
       {right}
     </div>

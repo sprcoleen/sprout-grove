@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { DS, C, FF } from "./tokens.js";
 import { PRIORITIES, STATUS, CHECK_NAMES, SLA_LABEL, fmtDate, isOpen, isOverdue, fnum, fcat, CATEGORIES } from "./mock.js";
-import { Badge, Btn, Card, H1, Muted, Mono, Select, Input, Table, Row, td, StatusBadge, Deadline, AppStatus, DL, H2 } from "./ui.jsx";
+import { Badge, Btn, Card, H1, Muted, Mono, Select, Input, Table, Row, td, StatusBadge, Deadline, AppStatus, DL, H2, TeamChip, PriorityBadge } from "./ui.jsx";
 import { FindingCard, ChangeLog } from "./OwnerViews.jsx";
 import { AddFinding } from "./AppPage.jsx";
 
@@ -66,11 +66,11 @@ export function Register({ ctx }) {
       <Table head={["ID", "App", "Team", "Owner", "Priority", "Status", "Last check", "Open"]} empty={rows.length ? null : "No apps match."}>
         {rows.map(({ a, s, sc, open, detail }) => (
           <Row key={a.id} onClick={() => ctx.go("app", { appId: a.id })}>
-            <td style={{ ...td, whiteSpace: "nowrap", verticalAlign: "top" }}><div style={{ fontWeight: 700 }}>{a.id}</div><Muted style={{ fontSize: 11 }}>{a.gid}</Muted></td>
+            <td style={{ ...td, whiteSpace: "nowrap", verticalAlign: "top", borderLeft: `3px solid ${STATUS[s.key].color}` }}><div style={{ fontWeight: 700 }}>{a.id}</div><Muted style={{ fontSize: 11 }}>{a.gid}</Muted></td>
             <td style={{ ...td, verticalAlign: "top" }}>{a.name}</td>
-            <td style={{ ...td, verticalAlign: "top" }}>{a.team}{ctx.frozen(a) && <div><Badge label="Frozen" tone="neutral" /></div>}</td>
+            <td style={{ ...td, verticalAlign: "top" }}><TeamChip team={a.team} />{ctx.frozen(a) && <div style={{ marginTop: 3 }}><Badge label="Frozen" tone="neutral" /></div>}</td>
             <td style={{ ...td, verticalAlign: "top" }}>{a.owner || "Not stated"}</td>
-            <td style={{ ...td, verticalAlign: "top" }}>{a.priority}</td>
+            <td style={{ ...td, verticalAlign: "top" }}><PriorityBadge p={a.priority} /></td>
             <td style={{ ...td, verticalAlign: "top" }}><AppStatus s={s} reason={detail} /></td>
             <td style={{ ...td, verticalAlign: "top", whiteSpace: "nowrap" }}>{sc ? shortDate(sc.runDate) : <Muted style={{ fontSize: 12 }}>—</Muted>}</td>
             <td style={{ ...td, verticalAlign: "top", textAlign: "right", fontWeight: open && detail ? 600 : 400 }} title={detail ? "" : "Findings are shown only to the owner, backup, team lead, SecOps and Admins"}>{detail ? open : <Muted style={{ fontSize: 12 }}>—</Muted>}</td>

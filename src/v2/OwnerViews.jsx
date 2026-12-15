@@ -52,7 +52,7 @@ export function MyApps({ ctx }) {
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <AppId id={app.id} /><span style={{ fontSize: 16, fontWeight: 600 }}>{app.name}</span><PriorityBadge p={app.priority} />
                   </div>
-                  <Muted style={{ display: "block", marginTop: 4 }}>{[app.purpose, lead && `Owner: ${app.owner}`].filter(Boolean).join(" · ")}</Muted>
+                  <Muted style={{ display: "block", marginTop: 4, maxWidth: 680, lineHeight: 1.5 }}>{[app.purpose, lead && `Owner: ${app.owner}`].filter(Boolean).join(" · ")}</Muted>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
                   <ReviewBadge s={app.review} />
@@ -474,7 +474,7 @@ export function ApprovedList({ ctx }) {
           <Card key={a.id} onClick={() => ctx.go("app", { appId: a.id })}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 8 }}><AppId id={a.id} /><ReviewBadge s={a.review} /></div>
             <div style={{ fontSize: 16, fontWeight: 600 }}>{a.name}</div>
-            <Muted style={{ display: "block", margin: "4px 0 12px", lineHeight: 1.5 }}>{a.purpose}</Muted>
+            <Muted style={{ display: "block", margin: "4px 0 12px", lineHeight: 1.5, maxWidth: 680 }}>{a.purpose}</Muted>
             <DL items={[["Team", a.team], ["Owner", a.owner], ["Used by", a.usedBy], ["Where it runs", a.runs]]} />
           </Card>
         ))}
