@@ -7,6 +7,16 @@ Last updated 2026-12-15.
 ## Where things stand
 
 - **Phase 0, the prototype, is built** in `src/v2/` on made-up data. The branch `reimagine/grove-v2` is pushed and deployed to a Vercel preview bound to the live database (15 Dec 2026). The `reg_` tables exist; sign-in and upload in live mode are still being tested.
+- **Where v2 runs.** Vercel team `sproutsolutions`, project `sprout-grove`. The stable branch URL is
+  `https://sprout-grove-git-reimagine-grove-v2-sproutsolutions.vercel.app` — use this one, not the
+  per-deployment URL, which changes on every push. Reach v2 at `/?v=2` (prototype) and `/?v=2&live=1`
+  (live). Production (`master`, `grove.sprout.solutions`) is a separate deployment and is not rebuilt.
+  Two settings this needs:
+  1. **Vercel deployment protection.** Previews are behind Vercel Authentication, so only members of
+     the Vercel team can open the URL. Anyone outside it (SecOps) gets a Vercel login page.
+  2. **Supabase redirect allowlist.** Sign-in asks Google to return to
+     `${window.location.origin}/?v=2&live=1` (`src/v2/live.js`), so the preview origin must be in
+     Authentication → URL Configuration → Redirect URLs, or sign-in lands on v1 instead.
 - **The product model is settled** as far as the product owner can settle it. Five questions wait on other people (#2, #3, #9, #15, #16).
 - **Phase 0 is not closed.** Its exit is a walkthrough with SecOps, which has not happened.
 
